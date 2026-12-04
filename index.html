@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <script>
   /* Set the initial theme before first paint so a device in dark
@@ -149,8 +149,11 @@
   html.theme-anim .drawer{transition:transform .28s ease, background-color .3s ease, box-shadow .3s ease !important}
   html.theme-anim .backdrop{transition:opacity .25s ease, background-color .3s ease !important}
   html.theme-anim .toast{transition:opacity .25s ease, transform .25s ease, background-color .3s ease, color .3s ease !important}
-  html.theme-anim .export-result-backdrop,
-  html.theme-anim .confirm-backdrop{transition:transform .3s ease, background-color .3s ease !important}
+  html.theme-anim .export-result-backdrop{transition:transform .3s ease, background-color .3s ease !important}
+  /* the confirm backdrop itself never moves (it appears
+     instantly), so only its box keeps a transform transition
+     re-stated here, alongside the colour easing */
+  html.theme-anim .confirm-box{transition:transform .25s ease, background-color .3s ease, box-shadow .3s ease !important}
   html.theme-anim .doc-chip,
   html.theme-anim .mode-ctl,
   html.theme-anim .top-ctl,
@@ -160,13 +163,28 @@
   /* the stage-wide filter eases in / out with the rest of
      the palette when the theme flips, instead of snapping
      on with the dark appearance */
-  html.theme-anim #stage{transition:filter .3s ease !important}
+  html.theme-anim #stage, html.theme-anim #stripStage{transition:filter .3s ease !important}
   *{
     box-sizing:border-box;
     /* touching the screen repeatedly must never turn into a text
        selection or a long-press callout covering the whole page */
     -webkit-user-select:none;user-select:none;
     -webkit-touch-callout:none;
+    /* no double-tap zoom anywhere, not just in the menu drawer:
+       manipulation keeps taps, drags and scrolling exactly as
+       they are but takes double-tap zoom out of the gesture set
+       for every element — the floating buttons, the page nav,
+       the dialogs and panels, and the document itself included.
+       Elements that run their own gestures keep their stricter
+       touch-action:none: their class rules (.stage-scroll,
+       .sheet, .backdrop, .peek-fab, .page-nav, the dialog
+       backdrops) outrank this universal rule, and where an
+       element sits inside one of those, the browser intersects
+       the values and lands on none anyway — so the stage's
+       pinch zoom / pan and the sheets' dragging are untouched,
+       and the stage's double-tap still stamps / removes marks
+       (that is handled in script, not by the browser) */
+    touch-action:manipulation;
   }
   html,body{margin:0;padding:0;height:100%}
   body{
@@ -210,6 +228,72 @@
      edge; the document itself keeps the stage's rounded corners */
   #stage canvas,#stage img.docimg{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none;border-radius:3px}
   #stage.hidden-doc canvas,#stage.hidden-doc img.docimg{visibility:hidden}
+  /* ---------- strip （横並び・縦並び） stage ----------
+     The multi-page display modes' stage: a flex row of
+     .strip-page boxes, one per page, laid out side by side like
+     sheets of paper on a desk — or, in 縦並び， a flex column
+     (the direction is set inline by setDisplayMode). It is
+     positioned by the same pan /
+     zoom machinery as #stage (see viewEl in the script); the gap
+     between pages is set from JS (layoutStrip) so the 「ページの
+     間隔」 slider can change it live. The backdrop (dot grid
+     included) shows through between the pages, because the strip
+     itself has no background. Each .strip-page is its own
+     positioning context with the page's own aspect, so the
+     %-based overlays (green markers, marks, pen canvas) work
+     inside it exactly as they do inside #stage. The sheets are
+     the exception: they live in #stripSheetLayer (below), laid
+     over all the pages, so they always stay in front. */
+  #stripStage{
+    position:absolute;left:0;top:0;display:none;flex-direction:row;align-items:flex-start;
+    isolation:isolate;
+  }
+  .strip-page{
+    position:relative;flex:none;background:#fff;border-radius:3px;
+    /* no box-shadow on the page itself: the shadow lives in
+       #stripShadowLayer under all the page boxes (see below),
+       so it can never be painted across a neighbouring page */
+  }
+  .strip-page canvas.strip-doc,.strip-page img.strip-doc{
+    display:block;width:100%;height:auto;border-radius:3px;user-select:none;-webkit-user-drag:none;
+  }
+  /* the strip's shadow layer: one .strip-shadow box per page,
+     mirroring its page box's geometry and holding the shadow
+     the page box itself used to carry. The layer is the strip's
+     FIRST child, so every shadow is painted before every page
+     box: each page's opaque background then covers whatever
+     shadow lands on it, and shadows show only in the gaps
+     between pages and around the strip's outer edges — at any
+     gap setting, even 0%. (Painted on the page boxes directly,
+     a later page's shadow fell across the earlier page beside
+     it whenever the gap grew narrower than the blur.) Like the
+     sheet layer it must not become a stacking context, and it
+     takes no pointer events. */
+  #stripShadowLayer{
+    position:absolute;left:0;top:0;width:100%;height:100%;
+    pointer-events:none;
+  }
+  .strip-shadow{
+    position:absolute;border-radius:3px;
+    box-shadow:0 4px 22px rgba(0,0,0,.28);
+  }
+  /* the strip's sheet layer: in 横並び mode every page's sheets
+     live in this one layer, the strip's last child, instead of
+     inside their own page's box. A sheet dragged past its page's
+     edge then still paints above the neighbouring page —
+     positioned elements with z-index auto paint in tree order,
+     so a sheet kept inside page 1's box was painted over by
+     page 2's box wherever the two overlapped. Like .sheet
+     itself, the layer must NOT become a stacking context (no
+     z-index / transform / opacity / filter here), or the film's
+     multiply blend would be trapped inside it and could not
+     blend with the pages underneath. It takes no pointer
+     events itself; the sheets inside it do. */
+  #stripSheetLayer{
+    position:absolute;left:0;top:0;width:100%;height:100%;
+    pointer-events:none;
+  }
+  #stripSheetLayer .sheet{pointer-events:auto}
   /* warm + dark filter: a Night-Shift-style grade laid over
      the WHOLE stage — document, green markers, marks and the
      red sheet together — in dark mode only, where the paper's
@@ -236,7 +320,7 @@
      the eyes. Exports are unaffected (they read the canvas
      bitmap, not the stage's CSS filter). 0% = identity
      filter, i.e. off. */
-  :root[data-theme="dark"] #stage{
+  :root[data-theme="dark"] #stage, :root[data-theme="dark"] #stripStage{
     filter:
       brightness(calc(1 - var(--warm) * .4))
       sepia(calc(var(--warm) * .34))
@@ -279,6 +363,11 @@
   .sheet .handle.n::after{width:36px;height:8px;border-radius:4px;border-width:2px}
   /* the round corner knob is a touch smaller than before */
   .sheet .handle.nw::after{width:13px;height:13px}
+  /* left-handed mode swaps the side / corner handles to the
+     right edge / top-right corner (see sheetHandlesHTML in the
+     script): the knobs keep exactly the same shapes, mirrored */
+  .sheet .handle.e::after{width:8px;height:36px;border-radius:4px;border-width:2px}
+  .sheet .handle.ne::after{width:13px;height:13px}
   /* resize handles live on the left, top-left corner and top edge:
      the bottom-right is where the sheet gets grabbed to move it, so
      it stays clear of handles. Each hit area is centred on the sheet
@@ -287,6 +376,11 @@
   .handle.nw{left:-16px;top:-16px;cursor:nwse-resize}
   .handle.w{left:-16px;top:50%;transform:translateY(-50%);cursor:ew-resize;width:32px;height:48px}
   .handle.n{top:-16px;left:50%;transform:translateX(-50%);cursor:ns-resize;width:48px;height:32px}
+  /* left-handed handles: the corner knob on the top-right and
+     the long handle on the right edge, so the bottom-left of
+     the sheet is the clear grab area instead of the bottom-right */
+  .handle.ne{right:-16px;top:-16px;cursor:nesw-resize}
+  .handle.e{right:-16px;top:50%;transform:translateY(-50%);cursor:ew-resize;width:32px;height:48px}
   /* focus (i) mode: sheet resizing is corner-only. The edge
      handles (left / top) sit where a finger naturally rests or
      drags to move the sheet, so they were easy to grab by
@@ -294,8 +388,10 @@
      corner handle (.nw) stays available. The handle pointerdown
      handler also refuses edge drags in focus mode as a backstop. */
   body.focus .sheet .handle.w,
+  body.focus .sheet .handle.e,
   body.focus .sheet .handle.n{display:none}
-  body.peek #stage .sheet, body.sheets-off #stage .sheet{display:none}
+  body.peek #stage .sheet, body.sheets-off #stage .sheet,
+  body.peek #stripStage .sheet, body.sheets-off #stripStage .sheet{display:none}
 
   /* ---------- floating controls ---------- */
   .fab{
@@ -325,10 +421,18 @@
   .mode-btn:disabled:active{transform:none}
   .mode-btn.active{background:var(--red);border-color:var(--red);color:#fff}
   #greenModeBtn.active{background:var(--green);border-color:var(--green);color:#fff}
+  /* pen mode button (directly under the green marker button):
+     the active state is filled near-black, matching the black
+     ink the pen draws with */
+  #penModeBtn.active{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+  body.mode-pen .stage-scroll{cursor:crosshair}
+  /* while drawing with the pen, sheets must not steal the drag,
+     same as in green marker mode */
+  body.mode-pen #stage .sheet, body.mode-pen #stripStage .sheet{pointer-events:none}
   body.mode-green .stage-scroll{cursor:crosshair}
   /* while drawing a green marker, sheets must not steal the drag:
      the marker is drawn over whatever is under the finger, sheet included */
-  body.mode-green #stage .sheet{pointer-events:none}
+  body.mode-green #stage .sheet, body.mode-green #stripStage .sheet{pointer-events:none}
 
   /* ---------- object eraser button (under the green marker button) ----------
      A plain on/off button: while on, the eraser erases BOTH marks
@@ -339,7 +443,7 @@
   body.mode-eraser .stage-scroll{cursor:crosshair}
   /* while erasing, sheets must not steal the tap or start a drag:
      erasing is pure stage geometry, over whatever is under the finger */
-  body.mode-eraser #stage .sheet{pointer-events:none}
+  body.mode-eraser #stage .sheet, body.mode-eraser #stripStage .sheet{pointer-events:none}
 
   /* marks stamped on the document: plain coloured circles (blue by
      default; the colour is picked on the hue bar in settings and
@@ -361,6 +465,21 @@
     border:4px solid var(--mark);border-radius:50%;
     background:var(--mark-fill);
     box-shadow:0 0 0 2px #fff, 0 1px 5px rgba(0,0,0,.35);
+  }
+
+  /* pen strokes layer: one canvas laid over the document (and
+     over the green markers), under the sheets in painting order,
+     so the red film tints the black ink exactly like real ink
+     under a real sheet — black stays black through it. It never
+     takes pointer events itself: strokes are drawn from the
+     stage-level pointer handlers, like the green markers, so
+     sheets and pan / pinch keep their own handling. Its bitmap
+     resolution follows the document's own resolution (see
+     syncPenCanvasSize), and CSS stretches it with the stage, so
+     strokes stay glued to the page through pan and zoom. */
+  .pen-canvas{
+    position:absolute;left:0;top:0;width:100%;height:100%;
+    pointer-events:none;border-radius:3px;
   }
 
   /* green marker rectangles drawn on the document: translucent dark
@@ -507,6 +626,61 @@
   @media (prefers-reduced-motion: reduce){
     .peek-fab,.page-nav{transition:none}
   }
+
+  /* ---------- left-handed mode （左利きモード） ----------
+     「左利きモード」 in その他 puts .lefty on <body>: almost
+     every floating control mirrors to the opposite side.
+     - the mode buttons (green marker / pen / eraser / undo / redo)
+       move from the top-left column to the top-right, under
+       the zoom group
+     - the top bar stretches across the top with its row
+       reversed, so the hamburger menu lands in the top-left
+       corner while the zoom group stays in the top-right
+       (the zoom % is one of the two stated exceptions: it
+       does not move). The bar itself takes no touches —
+       only its buttons do — so the strip of screen between
+       them still pans the document
+     - the document title is the other exception: it stays
+       on the left, but shifts right to sit next to the
+       hamburger menu that now occupies its old corner
+     - the "i" (focus) button follows its menu button to
+       the left column, directly under it
+     - the two bottom controls swap corners: the eye button
+       goes to the bottom-right and the page-nav pill to the
+       bottom-left. Combined with .nav-left above, the two
+       settings mirror together: lefty + nav-left puts the
+       pill back in the bottom-right with the eye stacked
+       above it — the mirror image of nav-left on its own
+     - the drawer (next section) slides in from the left
+       instead of the right
+     The page-nav pill's flick direction is deliberately NOT
+     mirrored: a left flick still turns to the next page,
+     exactly as in right-handed mode (the flick handler is
+     untouched). */
+  body.lefty .doc-chip{left:64px;max-width:calc(100vw - 232px)}
+  body.lefty .mode-ctl{left:auto;right:10px}
+  body.lefty .top-ctl{
+    left:10px;flex-direction:row-reverse;justify-content:space-between;
+    pointer-events:none;
+  }
+  body.lefty .top-ctl>*{pointer-events:auto}
+  body.lefty .focus-ctl{right:auto;left:10px;align-items:flex-start}
+  body.lefty .peek-fab{left:auto;right:14px}
+  body.lefty .page-nav{right:auto;left:14px}
+  body.lefty.nav-left .page-nav{left:auto;right:14px}
+  body.lefty .drawer{
+    right:auto;left:0;transform:translateX(-105%);
+    box-shadow:8px 0 30px rgba(0,0,0,.25);
+  }
+  body.lefty .drawer.open{transform:translateX(0)}
+  /* the drawer head and the menu list mirror too, so the
+     close / theme buttons sit on the drawer's left edge and
+     each entry's arrow points out toward the left */
+  body.lefty .drawer-head{flex-direction:row-reverse}
+  body.lefty .drawer-head h2{text-align:right}
+  body.lefty .drawer-back{transform:scaleX(-1)}
+  body.lefty .menu-item{flex-direction:row-reverse}
+  body.lefty .menu-item .mi-arrow{transform:scaleX(-1)}
 
   /* ---------- drawer ---------- */
   .backdrop{
@@ -808,11 +982,16 @@
      Shown before destructive actions: clearing every mark,
      clearing every green marker, and resetting all settings.
      The sandboxed page cannot use the native confirmation, so this
-     in-page dialog takes its place. Like the export result
-     panel it hides by sliding off-screen rather than by opacity,
-     so its buttons never sit in a zero-opacity subtree. It sits
-     above the drawer (z 41–43) and the toast (z 60), because it
-     is opened from inside the settings drawer. */
+     in-page dialog takes its place. The dim backdrop itself
+     has no animation at all: it is simply there the moment
+     the dialog opens (and gone the moment it closes), because
+     a sliding / fading full-screen dim layer reads as a
+     glitch next to the dialog. Only the dialog box animates,
+     rising a short distance into place; while closed the
+     backdrop carries the hidden attribute, so nothing of it
+     is on screen. It sits above the drawer (z 41–43) and the
+     toast (z 60), because it is opened from inside the
+     settings drawer. */
   .confirm-backdrop{
     /* viewport-height sizing instead of inset:0, for the same
        iPhone reason as the export result backdrop above:
@@ -829,26 +1008,102 @@
     position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;height:100svh;
     background:rgba(15,10,20,.5);z-index:65;
     pointer-events:none;
-    transform:translateY(103%);transition:transform .3s ease;
+    /* no transform and no transition on the backdrop itself:
+       the dim layer appears instantly when the dialog opens.
+       The slide animation lives on .confirm-box below */
     display:flex;align-items:center;justify-content:center;padding:18px;
     touch-action:none;
   }
-  .confirm-backdrop.show{pointer-events:auto;transform:none}
+  .confirm-backdrop.show{pointer-events:auto}
   /* while closed the backdrop carries the hidden attribute, so
      it has no box at all (the author display:flex below would
      otherwise override the UA's [hidden] rule) */
   .confirm-backdrop[hidden]{display:none}
   @media (prefers-reduced-motion: reduce){
-    .confirm-backdrop{transition:none}
+    .confirm-box{transition:none}
   }
   .confirm-box{
     background:var(--bg);border-radius:18px;box-shadow:var(--shadow);
     width:min(360px,94vw);
     padding:20px 18px calc(18px + env(safe-area-inset-bottom));
+    /* only the box moves: it starts slightly low and rises
+       into place when the backdrop gains .show */
+    transform:translateY(18px);transition:transform .25s ease;
   }
+  .confirm-backdrop.show .confirm-box{transform:none}
   .confirm-msg{font-size:15px;font-weight:700;line-height:1.7;margin:0 0 16px}
   .confirm-btns{display:flex;gap:8px}
   .confirm-btns .btn{flex:1;justify-content:center}
+
+  /* ---------- long-press radial menu （シートの追加・削除） ----------
+     Holding a finger (or the mouse) on the document — anywhere
+     except on a sheet — for about 0.3 seconds opens this menu,
+     centred on the pressed point like Pinterest's long-press
+     actions: a thin orbit ring around the point, round buttons
+     that spring out from the centre onto the ring, and a small
+     close button in the middle. While the finger is still down
+     it can be swiped onto a button (the button grows as the
+     finger reaches it) and released to choose; if the finger is
+     lifted without choosing, the menu stays open and the buttons
+     work as ordinary taps. It sits above every floating control
+     (z 30) and the drawer (z 41), below the toast (z 60) and the
+     confirmation dialog (z 65). The backdrop itself is the menu
+     element: a press on it (outside the buttons) closes the
+     menu, and because it covers the whole screen the stage
+     underneath receives nothing while the menu is up. */
+  .radial-menu{position:fixed;inset:0;z-index:58;touch-action:none}
+  .radial-menu[hidden]{display:none}
+  .rm-orbit{
+    position:absolute;border:1.5px solid var(--line);border-radius:50%;
+    background:color-mix(in srgb, var(--panel) 22%, transparent);
+    transform:translate(-50%,-50%) scale(.65);opacity:0;
+    transition:transform .25s ease, opacity .2s ease;
+    pointer-events:none;
+  }
+  .radial-menu.open .rm-orbit{transform:translate(-50%,-50%) scale(1);opacity:1}
+  .rm-btn{
+    position:absolute;width:62px;height:62px;border-radius:50%;border:0;padding:0;
+    background:var(--panel);color:var(--ink);box-shadow:var(--fab-shadow);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    font-weight:800;line-height:1;min-height:2.25rem;
+    /* starts folded into the pressed point (--dx / --dy point
+       from the button's spot back to the centre, set from JS)
+       and springs out onto the ring when the menu opens */
+    transform:translate(calc(-50% + var(--dx,0px)), calc(-50% + var(--dy,0px))) scale(.3);
+    opacity:0;transition:transform .26s cubic-bezier(.34,1.45,.64,1), opacity .18s ease, background-color .15s ease, color .15s ease;
+  }
+  .rm-btn svg{width:23px;height:23px;flex:none}
+  .rm-btn .rm-label{font-size:10.5px;line-height:1}
+  .rm-btn.add{background:var(--red);color:#fff}
+  .rm-btn.del{color:var(--red)}
+  .radial-menu.open .rm-btn{transform:translate(-50%,-50%) scale(1);opacity:1}
+  .radial-menu.open .rm-btn.disabled{opacity:.42}
+  /* the button the held finger is currently over: it grows and
+     fills, so the swipe target reads before the finger lifts */
+  .radial-menu .rm-btn.hot{transform:translate(-50%,-50%) scale(1.2)}
+  .radial-menu .rm-btn.add.hot{background:var(--red-dark)}
+  .radial-menu .rm-btn.del.hot{background:var(--red);color:#fff}
+  /* 「選択中以外を全て削除」 button (strip-style layouts only,
+     see rmIsMultiPageMode in the script): a wide pill instead
+     of a circle, because its label needs two lines to say what
+     it does; the icon shrinks a little to make room for them */
+  .rm-btn.del-others{width:92px;border-radius:999px}
+  .rm-btn.del-others svg{width:19px;height:19px}
+  .rm-btn.del-others .rm-label{line-height:1.3}
+  .rm-center{
+    position:absolute;width:44px;height:44px;border-radius:50%;border:0;padding:0;
+    background:var(--panel);color:var(--ink);box-shadow:var(--fab-shadow);
+    display:flex;align-items:center;justify-content:center;min-height:2.25rem;
+    transform:translate(-50%,-50%) scale(.5);opacity:0;
+    transition:transform .22s ease, opacity .18s ease, background-color .15s ease, color .15s ease;
+  }
+  .rm-center svg{width:19px;height:19px}
+  .radial-menu.open .rm-center{transform:translate(-50%,-50%) scale(1);opacity:1}
+  .radial-menu .rm-center.hot{transform:translate(-50%,-50%) scale(1.16);background:var(--ink);color:var(--bg)}
+  @media (prefers-reduced-motion: reduce){
+    .rm-orbit,.rm-btn,.rm-center{transition:none}
+  }
+
 </style>
 </head>
 <body>
@@ -856,6 +1111,7 @@
   <!-- ===== full-screen stage ===== -->
   <div class="stage-scroll" id="stageScroll">
     <div id="stage"></div>
+    <div id="stripStage" style="display:none"><div id="stripShadowLayer"></div><div id="stripSheetLayer"></div></div>
   </div>
 </div>
 
@@ -866,11 +1122,17 @@
   <button class="fab mode-btn" type="button" id="greenModeBtn" aria-pressed="false" aria-label="緑マーカーモード（ドラッグした範囲に緑マーカーを引く）">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 4.5 4 4L9 19H5v-4L15.5 4.5Z"/><path d="m13.5 6.5 4 4"/><path d="M4 21h7"/></svg>
   </button>
-  <button class="fab mode-btn" type="button" id="eraserBtn" aria-pressed="false" aria-label="消しゴム（印と緑マーカーの両方を消せます）">
+  <button class="fab mode-btn" type="button" id="penModeBtn" aria-pressed="false" aria-label="ペンモード（ドラッグで黒い線が書けます）">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19 7-7 3 3-7 7-3-3z"/><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="m2 2 7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>
+  </button>
+  <button class="fab mode-btn" type="button" id="eraserBtn" aria-pressed="false" aria-label="消しゴム（印と緑マーカーとペンの線を消せます）">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
   </button>
   <button class="fab mode-btn" type="button" id="undoBtn" aria-label="元に戻す" disabled>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+  </button>
+  <button class="fab mode-btn" type="button" id="redoBtn" aria-label="やり直し" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
   </button>
 </div>
 
@@ -979,9 +1241,10 @@
     <div class="ctl">
       <label for="exportTarget">焼き込む要素</label>
       <select class="export-select" id="exportTarget">
-        <option value="all" selected>すべて（印と緑マーカー）</option>
+        <option value="all" selected>すべて（印・緑マーカー・ペン）</option>
         <option value="green">緑マーカーのみ</option>
         <option value="marks">印のみ</option>
+        <option value="pen">ペンのみ</option>
         <option value="none">なし（ページのみ）</option>
       </select>
     </div>
@@ -1055,8 +1318,26 @@
     </div>
   </section>
 
-  <section class="card" aria-label="マーカーと印の設定">
-    <h4 class="set-group">マーカーと印</h4>
+  <section class="card" aria-label="表示の設定">
+    <h4 class="set-group">表示</h4>
+    <div class="ctl">
+      <label>表示モード</label>
+      <div class="seg" role="group" aria-label="表示モード">
+        <button type="button" data-display-opt="single" aria-pressed="true">ページ切り替え</button>
+        <button type="button" data-display-opt="strip" aria-pressed="false">横並び</button>
+        <button type="button" data-display-opt="vstrip" aria-pressed="false">縦並び</button>
+      </div>
+      <p class="hint" style="margin:4px 0 0">「ページ切り替え」は今までの表示で、ボタンで1ページずつめくります。「横並び」にすると、紙を横に並べたようにすべてのページがつながって表示され、ドラッグやピンチで動かしながらページを行き来できます。「縦並び」はその縦版で、ページが上下につながって表示されます。</p>
+    </div>
+    <div class="ctl" style="margin-top:12px">
+      <label for="gapRange">ページの間隔（横並び・縦並び） <output id="gapOut">5%</output></label>
+      <input type="range" id="gapRange" min="0" max="30" value="5" step="1" />
+      <p class="hint" style="margin:4px 0 0">横並び・縦並び表示のとき、隣り合うページとページの間の広さです。ページの横幅に対する割合で指定します（0%でページ同士がくっつきます）。</p>
+    </div>
+  </section>
+
+  <section class="card" aria-label="マーカーと印とペンの設定">
+    <h4 class="set-group">マーカーと印とペン</h4>
     <div class="grid">
       <div class="ctl">
         <label for="markSizeRange">印の大きさ <output id="markSizeOut">100%</output></label>
@@ -1071,10 +1352,16 @@
         <label for="greenAlphaRange">緑マーカーの不透明度 <output id="greenAlphaOut">84%</output></label>
         <input type="range" id="greenAlphaRange" min="10" max="100" value="84" step="1" />
       </div>
+      <div class="ctl">
+        <label for="penSizeRange">ペンの太さ <output id="penSizeOut">4</output></label>
+        <input type="range" id="penSizeRange" min="1" max="16" value="4" step="1" />
+        <p class="hint" style="margin:4px 0 0">左上のペンのボタンでモードをオンにして、ドラッグすると黒い線が書けます。太さはこれから書く線に反映されます（書いたあとの線の太さは変わりません）。</p>
+      </div>
     </div>
     <div class="rowbtns">
       <button class="btn danger" type="button" id="clearMarksBtn">すべての印を消す</button>
       <button class="btn danger" type="button" id="clearGreensBtn">すべての緑マーカーを消す</button>
+      <button class="btn danger" type="button" id="clearPensBtn">すべてのペンの線を消す</button>
     </div>
   </section>
 
@@ -1131,6 +1418,12 @@
       <button class="tgl" type="button" id="navSideToggle" role="switch" aria-checked="false" aria-label="ページ移動ボタンを左下に置く"></button>
     </div>
     <p class="hint" style="margin:6px 0 0">オンにすると、ページ移動のボタン（‹ ページ数 ›）が右下から左下に移り、目のボタンはその上に移動します。オフにすると右下に戻ります。</p>
+    <div class="switchrow">
+      <span>左利きモード</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="leftyToggle" role="switch" aria-checked="false" aria-label="左利きモード"></button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">オンにすると、ほぼすべてのボタンの配置が左右反対になり、メニューは左側から開くようになります。シートのつまみも右側に移ります。PDFのタイトル（左上）とズーム表示（右上）の位置は変わりませんが、タイトルはメニューボタンの右隣に表示されます。</p>
     <div class="rowbtns">
       <button class="btn" type="button" id="resetSettingsBtn">すべての設定をデフォルトに戻す</button>
     </div>
@@ -1147,15 +1440,23 @@
     </div>
     <div class="help-group">
       <h4 class="help-title">書き出し（PDF・画像）</h4>
-      <p class="help-desc">メニューの「書き出し」から、今ある全ページを1つのPDFにまとめて書き出せます。「焼き込む要素」で、印や緑マーカーを書き出すかどうかを選べます（「なし」はページだけになります）。「このページを画像で保存」を押すと、表示中のページだけを画像（PNG）として保存できます。どちらも赤シート自体は写りません。書き出しが終わると保存用の画面が表示されますので、「保存・共有する」から保存してください（画像は、プレビューを長押しして保存することもできます）。</p>
+      <p class="help-desc">メニューの「書き出し」から、今ある全ページを1つのPDFにまとめて書き出せます。「焼き込む要素」で、印や緑マーカー、ペンの線を書き出すかどうかを選べます（「なし」はページだけになります）。「このページを画像で保存」を押すと、表示中のページだけを画像（PNG）として保存できます。どちらも赤シート自体は写りません。書き出しが終わると保存用の画面が表示されますので、「保存・共有する」から保存してください（画像は、プレビューを長押しして保存することもできます）。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">ページ切り替え（‹ › ボタン）</h4>
       <p class="help-desc">右下の ‹ › ボタン、その上での左右フリック、キーボードの ← → キーでページをめくれます。設定の「ページ移動ボタンを左下に置く」をオンにすると、ボタンは左下に移り、目のボタンはその上に移動します。</p>
     </div>
     <div class="help-group">
+      <h4 class="help-title">横並び・縦並び表示</h4>
+      <p class="help-desc">「設定」の「表示モード」を「横並び」にすると、ページ切り替えではなく、紙を横に並べたようにすべてのページがつながって表示されます。「縦並び」はその縦版で、ページが上下につながって表示されます。1本指ドラッグで動かし、ピンチで拡大・縮小できます。右下の ‹ › ボタンを押すと、そのページが真ん中に来るように移動します。右下のページ表示は、ドラッグで移動した時も、今見ているページに合わせて切り替わります。ページ同士の間隔は「設定」の「ページの間隔（横並び・縦並び）」スライダーで調整できます。印・緑マーカー・ペン・赤シートは、横並び・縦並び表示でもページごとにそのまま使えます。赤シートは、初期状態では1ページ目にだけ表示され、2ページ目以降には出ません（シートを動かしたり大きさを変えたりしたページや、自分でシートを追加したページでは、そのシートがそのまま表示されます）。</p>
+    </div>
+    <div class="help-group">
       <h4 class="help-title">シート（赤シート）</h4>
-      <p class="help-desc">隠したい場所にシートをドラッグして、大きさを合わせます（シートは画像の外にも引き出せます）。大きさや濃さは「設定」で変更できます。赤シートを重ねると、赤・オレンジ色の字が見えなくなります。</p>
+      <p class="help-desc">隠したい場所に赤シートをドラッグして、大きさを合わせます（シートは画像の外にも引き出せます）。大きさや濃さは「設定」で変更できます。「シートを追加」すると、新しいシートは今見えている画面の真ん中に追加されます。赤シートを重ねると、赤・オレンジ色の字が見えなくなります。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">長押しメニュー（シートの追加・削除）</h4>
+      <p class="help-desc">シート以外の場所を0.3秒ほど長押しすると、押した場所を中心に丸いメニューが開きます。そのまま指を「追加」や「削除」のボタンまでスワイプして離すと、その場で選べます（選べるボタンは指が近づくと大きくなります）。指を離してもメニューは開いたままになるので、ボタンをタップして選ぶこともできます。「追加」を選ぶと、長押しした場所に新しいシートが追加されます。「削除」は選択中のシートを消します。横並び・縦並び表示のときは「選択中以外を全て削除」も表示され、選ぶと、選択中のシート以外のシートがすべてのページから削除されます（削除したシートは「元に戻す」で戻せます）。横並び・縦並び表示で、長押ししたページ自身にシートが無いときは、そのページの上に重なって置かれているシートが削除の対象になります。真ん中の × ボタンか、メニューの外側をタップすると閉じます。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">拡大・縮小とスクロール</h4>
@@ -1170,16 +1471,20 @@
       <p class="help-desc">通常時は、ダブルタップ（マウスならダブルクリック）でその場所に丸い印がつき、印の上をダブルタップするとその印が消えます。印の大きさは上の「印の大きさ」スライダーで、印の色は「印の色」の色相バーで好きな色に変えられます（すでにつけた印の色も一緒に変わります）。</p>
     </div>
     <div class="help-group">
-      <h4 class="help-title">緑マーカー（左上のペンのボタン）</h4>
+      <h4 class="help-title">緑マーカー（左上・一番上のボタン）</h4>
       <p class="help-desc">左上のボタンを押して、隠したい部分をドラッグすると緑マーカーが引けます。赤シートを重ねると、マーカー部分の文字が隠れます。マーカーを消すときは、モードをオンにしたままマーカーをダブルタップします。濃さは「緑マーカーの不透明度」で調整できます。</p>
     </div>
     <div class="help-group">
-      <h4 class="help-title">消しゴム（左上の消しゴムのボタン）</h4>
-      <p class="help-desc">左上の消しゴムボタンを押すと消しゴムがオンになり、印と緑マーカーの両方を消せます。消したい印やマーカーをタップしたり、ドラッグでなぞったりすると消えます。緑マーカーは四角1つ分がまとめて消えます。なぞってまとめて消した分も、「元に戻す」1回で戻せます。もう一度ボタンを押すとオフになります。</p>
+      <h4 class="help-title">ペン（左上・緑マーカーの下のボタン）</h4>
+      <p class="help-desc">左上のペンのボタンを押すとペンモードになり、ドラッグした軌跡に黒い線が書けます。メモや丸つけなど、自由に書き込めます。線はページごとに残り、書き出し（PDF・画像）にも入ります。太さは「設定」の「ペンの太さ」スライダーで変えられます（これから書く線に反映されます）。もう一度ボタンを押すとオフになります。</p>
     </div>
     <div class="help-group">
-      <h4 class="help-title">元に戻す（左上の矢印ボタン）</h4>
-      <p class="help-desc">左上の消しゴムボタンの下にある矢印ボタンを押すと、直前の操作を元に戻せます。印や緑マーカーの追加・削除（消しゴムで消した分も含みます）と、赤シートの追加・削除が対象で、最大で30回分までさかのぼれます。シートの移動や大きさ変更は対象外です。キーボードの Ctrl + Z（Macは Cmd + Z）でも元に戻せます。</p>
+      <h4 class="help-title">消しゴム（左上の消しゴムのボタン）</h4>
+      <p class="help-desc">左上の消しゴムボタンを押すと消しゴムがオンになり、印と緑マーカーとペンの線を消せます。消したいものをタップしたり、ドラッグでなぞったりすると消えます。緑マーカーとペンの線は、1つ分（線1本分）がまとめて消えます。なぞってまとめて消した分も、「元に戻す」1回で戻せます。もう一度ボタンを押すとオフになります。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">元に戻す・やり直し（左上の矢印ボタン）</h4>
+      <p class="help-desc">左上の消しゴムボタンの下にある左向きの矢印ボタンを押すと、直前の操作を元に戻せます。印や緑マーカー、ペンの線の追加・削除（消しゴムで消した分も含みます）と、赤シートの追加・削除が対象で、最大で30回分までさかのぼれます。シートの移動や大きさ変更は対象外です。キーボードの Ctrl + Z（Macは Cmd + Z）でも元に戻せます。その下にある右向きの矢印ボタンは「やり直し」で、元に戻した操作をもう一度やり直せます。キーボードでは Ctrl + Shift + Z（Macは Cmd + Shift + Z）、または Ctrl + Y でもやり直せます。なお、元に戻したあとに新しい操作をすると、やり直しはできなくなります。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">ボタンの不透明度</h4>
@@ -1196,6 +1501,10 @@
     <div class="help-group">
       <h4 class="help-title">情報削減モード（右上の「i」ボタン）</h4>
       <p class="help-desc">暗記に集中したい時は、右上のメニューボタンの下にある「i」ボタンで情報削減モードにすると、ページ切り替えのボタンと「i」ボタン以外が隠れます。もう一度押すと元に戻ります。情報削減モード中は、赤シートの大きさ変更は角のつまみだけでできます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">左利きモード</h4>
+      <p class="help-desc">「設定」の「その他」にある「左利きモード」をオンにすると、ほぼすべてのボタンの配置が左右反対になります。メニューボタンは左上に移り、メニューは左側から開きます。緑マーカーなどのボタンは右上に、目のボタンは右下に、ページ移動のボタンは左下に移ります。赤シートのつまみも右側（右上角と右辺・上辺）に移るので、シートは左下側をつかんで動かします。PDFのタイトル（左上）とズーム表示（右上）の位置は変わりませんが、タイトルはメニューボタンの右隣に表示されます。ページ移動ボタンの上での左右フリックの向きは、左利きモードでも変わりません。</p>
     </div>
     <p class="note">iPhoneの写真が開けない場合は、写真アプリでスクリーンショットを撮るか、JPEGで書き出してから読み込んでみてください。</p>
     <p class="note">ファイルはこの端末の中だけで処理され、どこにも送信されません。</p>
@@ -1233,6 +1542,26 @@
   </div>
 </div>
 
+<!-- ===== long-press radial menu （シートの追加・削除） ===== -->
+<div class="radial-menu" id="radialMenu" hidden role="menu" aria-label="シートのメニュー">
+  <div class="rm-orbit" id="rmOrbit" aria-hidden="true"></div>
+  <button class="rm-btn add" type="button" id="rmAdd" role="menuitem" aria-label="シートを追加">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 9v6M9 12h6"/></svg>
+    <span class="rm-label">追加</span>
+  </button>
+  <button class="rm-btn del" type="button" id="rmDel" role="menuitem" aria-label="選択中のシートを削除">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l.9 12.2A2 2 0 0 0 9.4 21h5.2a2 2 0 0 0 2-1.8L17.5 7"/><path d="M10 11v6M14 11v6"/></svg>
+    <span class="rm-label">削除</span>
+  </button>
+  <button class="rm-btn del del-others" type="button" id="rmDelOthers" role="menuitem" aria-label="選択中以外を全て削除" style="display:none">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l.9 12.2A2 2 0 0 0 9.4 21h5.2a2 2 0 0 0 2-1.8L17.5 7"/><path d="M10 11v6M14 11v6"/></svg>
+    <span class="rm-label">選択中以外を<br />全て削除</span>
+  </button>
+  <button class="rm-center" type="button" id="rmClose" aria-label="メニューを閉じる">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+</div>
+
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -1251,12 +1580,48 @@
     e.preventDefault();
   });
   document.addEventListener('gesturestart', function(e){ e.preventDefault(); });
+  /* A double-click anywhere outside the stage (floating buttons,
+     panels, dialogs, the drawer) must never zoom the page either:
+     block the browser default at the document level as a backstop
+     for engines that still zoom on dblclick despite the
+     touch-action / viewport rules above. This only prevents the
+     default — it does not stop propagation — so the stage's own
+     dblclick handler still runs and double-tap mark stamping
+     keeps working exactly as before, and ordinary clicks (the
+     two taps a double-tap is made of included) are unaffected. */
+  document.addEventListener('dblclick', function(e){ e.preventDefault(); });
   window.addEventListener('pointerup', function(){
     var sel = window.getSelection && window.getSelection();
     if(sel && sel.rangeCount) sel.removeAllRanges();
   });
   var stage = document.getElementById('stage');
+  var stripStage = document.getElementById('stripStage');
+  var stripSheetLayer = document.getElementById('stripSheetLayer');
+  var stripShadowLayer = document.getElementById('stripShadowLayer');
   var scroll = document.getElementById('stageScroll');
+  /* Display mode: 'single' is the long-standing view — one page
+     on #stage at a time, switched with the pager. 'strip' is the
+     横並び view: every page laid out side by side on #stripStage.
+     'vstrip' is the 縦並び view: the same strip stage and the
+     same machinery, with the pages stacked top to bottom instead
+     (only the layout axis differs — see stripPageGeom).
+     Switched from 設定 only (the 表示 card in the settings view);
+     the strip machinery lives in its own section further down. */
+  var displayMode = 'single';
+  /* True in both strip layouts （横並び and 縦並び）: every
+     check that means "the multi-page strip stage is showing"
+     goes through this, so the two orientations share all of
+     their behaviour and only the geometry helpers branch on
+     the axis. */
+  function isStripMode(){ return displayMode === 'strip' || displayMode === 'vstrip'; }
+  /* Gap between neighbouring pages in strip mode, as a fraction
+     of one page's width — the 「ページの間隔」 slider (0–30%). */
+  var gapFrac = 0.05;
+  /* Left-handed mode (「左利きモード」 in その他, default OFF):
+     mirrors the floating controls (the body.lefty CSS rules)
+     and the sheet resize handles (sheetHandlesHTML below).
+     Toggled from the settings section further down. */
+  var leftyMode = false;
   var toastEl = document.getElementById('toast');
   var toastTimer = null;
   function toast(msg){
@@ -1275,6 +1640,16 @@
   docImg.style.display = 'none';
   stage.appendChild(docCanvas);
   stage.appendChild(docImg);
+  /* Pen strokes layer: a transparent canvas over the document.
+     Strokes are painted here from the per-page `pens` data (see
+     the pen section below); the element itself never takes
+     pointer events, so sheet drags and pan / pinch are
+     unaffected. It is appended before any sheet exists, so the
+     sheets paint over the ink (see the .pen-canvas CSS note). */
+  var penCanvas = document.createElement('canvas');
+  penCanvas.className = 'pen-canvas';
+  penCanvas.setAttribute('aria-hidden', 'true');
+  stage.appendChild(penCanvas);
   /* (the warm filter needs no element of its own: it is a CSS
      filter on #stage itself, laid over the document, markers
      and sheets together — see the filter rule on #stage in
@@ -1284,13 +1659,14 @@
      of a PDF — is an entry in `pages`, so images and PDFs can be
      mixed and flipped through with the same pager. A page is
      { kind:'sample'|'image'|'pdf', name, marks:[], greens:[],
-     sheets:[], selectedSheetId, ... }:
+     pens:[], sheets:[], selectedSheetId, ... }:
      image pages carry url/w/h, pdf pages share one pdfDoc per
      source file plus their 1-based pageNum inside that file.
-     Marks, green markers and sheets all live on the page itself,
-     so each page keeps its own marks, markers and sheet positions
-     / sizes while flipping (the globals `marks`, `greens` and
-     `sheets` below always point at the current page's arrays). */
+     Marks, green markers, pen strokes and sheets all live on the
+     page itself, so each page keeps its own marks, markers,
+     strokes and sheet positions / sizes while flipping (the
+     globals `marks`, `greens`, `pens` and `sheets` below always
+     point at the current page's arrays). */
   var pages = [];
   var currentPageIdx = 0;
   var pdfRendering = false, pdfPendingIdx = null;
@@ -1480,6 +1856,7 @@
       }
       toast('ページを' + (to + 1) + '番目に移動しました。');
     }
+    refreshStripFull(false);
   }
   /* Page management lives inside the menu drawer as one of its
      views (view-pages in the markup), reached from the menu's
@@ -1527,7 +1904,17 @@
     pinchActive = false;
     dtDown = null; dtLast = null;
     eraserStroke = null;
+    /* a pending long-press or an open radial menu never
+       outlives an overlay either (both are function
+       declarations from the radial-menu section below,
+       hoisted into this scope) */
+    cancelLongPress();
+    closeRadialMenu();
     cancelGreenDrag();
+    cancelPenDrag();
+    cancelStripGreenDrag();
+    cancelStripPenDrag();
+    stripEraserStroke = null;
     var cancels = dragCancels.slice();
     dragCancels.length = 0;
     cancels.forEach(function(fn){ try{ fn(); }catch(e){} });
@@ -1612,6 +1999,7 @@
     syncCurrentKind();
     updatePager();
     renderCurrentPage();
+    refreshStripFull(true);
     toast('ページを1つ削除しました（残り' + pages.length + 'ページ）。');
   }
   function updatePager(){
@@ -1632,6 +2020,16 @@
   function goToPage(n){
     if(pages.length <= 1) return;
     var target = Math.min(pages.length, Math.max(1, n));
+    if(isStripMode()){
+      /* strip mode has no page to re-render: "going to" a page
+         just pans the strip so that page sits in the middle */
+      currentPageIdx = target - 1;
+      syncCurrentKind();
+      updatePager();
+      updateDocHeader();
+      centerStripView();
+      return;
+    }
     if(target - 1 === currentPageIdx && !pdfRendering) return;
     currentPageIdx = target - 1;
     syncCurrentKind();
@@ -1662,12 +2060,12 @@
       c.fillText('1ページ目と行き来できます', 70, 250);
     } else {
       c.fillText('赤い字は赤シートで隠れます', 70, 205);
-      c.fillText('シートの濃さは設定で調整できます', 70, 250);
+      c.fillText('濃さは設定で調整できます', 70, 250);
     }
 
-    /* each row's 4th element is the answer's ink colour: 'red'
-       answers hide under the red sheet, and marker rows stay
-       as they were */
+    /* each row's 4th element is the answer's ink colour: answers
+       are red (or orange in the memos below), so they hide under
+       the red sheet; marker rows stay as they were */
     var rows = isP2 ? [
       ['9. 学校', 'school', false, 'red'],
       ['10. 先生', 'teacher', false, 'red'],
@@ -1763,13 +2161,13 @@
       c.fillText('理科メモ：', 70, y + 160);
       c.font = '500 34px "Hiragino Sans", sans-serif';
       c.fillText('空の色は', 70, y + 225);
-      c.fillStyle = '#ff7d1a';
+      c.fillStyle = '#ff2323';
       c.font = '700 36px "Hiragino Sans", sans-serif';
       c.fillText('水色', 215, y + 225);
       c.fillStyle = '#22222a';
       c.font = '500 34px "Hiragino Sans", sans-serif';
       c.fillText('で、海の色は', 300, y + 225);
-      c.fillStyle = '#ff2323';
+      c.fillStyle = '#ff7d1a';
       c.font = '700 36px "Hiragino Sans", sans-serif';
       c.fillText('青色', 520, y + 225);
       c.fillStyle = '#22222a';
@@ -1791,15 +2189,29 @@
      resized independently. `nextId` is declared in the sheets
      section below; by the time any page is created (init onwards)
      it has been initialised. */
-  /* Sheets are red only: every sheet on every page is a red
-     sheet, and new sheets are created the same way. */
+  /* Sheets are always red: every sheet on every page is a red
+     sheet (see renderSheets), and new sheets are created the
+     same way. The stored `c: 'red'` is kept on each sheet object
+     so undo snapshots and page data keep their existing shape. */
   function makeDefaultSheet(){
-    return { id: nextId++, x: 20, y: 35, w: 60, h: 30, c: 'red' };
+    /* `def` marks this sheet as a page's untouched initial
+       sheet. It is what pruneInitialSheetsForStrip keys on
+       (together with the default geometry): a sheet the user
+       added themselves — via the drawer or the long-press
+       menu — never carries the flag, so it can never be
+       mistaken for an initial sheet and pruned, even when it
+       happens to sit at exactly the default size and spot
+       (a drawer-added sheet centred on a centred page lands
+       at exactly 20% / 35% / 60% / 30%). The flag is cleared
+       the moment the user grabs the sheet (see selectSheet /
+       selectStripSheet), and cloneSheets / the undo snapshots
+       carry it through copies. */
+    return { id: nextId++, x: 20, y: 35, w: 60, h: 30, c: 'red', def: true };
   }
   function makeSamplePage(variant){
     var sh = makeDefaultSheet();
     var v = variant === 2 ? 2 : 1;
-    return { kind: 'sample', sampleVariant: v, name: v === 2 ? 'サンプル（英単語テスト・2ページ目）' : 'サンプル（英単語テスト）', marks: [], greens: [], sheets: [sh], selectedSheetId: sh.id };
+    return { kind: 'sample', sampleVariant: v, name: v === 2 ? 'サンプル（英単語テスト・2ページ目）' : 'サンプル（英単語テスト）', marks: [], greens: [], pens: [], sheets: [sh], selectedSheetId: sh.id };
   }
   function drawSample(){
     if(typeof clearUndo === 'function') clearUndo();
@@ -1823,6 +2235,10 @@
     if(typeof greens !== 'undefined'){
       if(!p.greens) p.greens = [];
       greens = p.greens;
+    }
+    if(typeof pens !== 'undefined'){
+      if(!p.pens) p.pens = [];
+      pens = p.pens;
     }
     /* Sheets follow the page too: re-point the global `sheets`
        at this page's own array and restore the sheet that was
@@ -1851,6 +2267,7 @@
       drawSampleCanvas();
       if(typeof renderMarks === 'function') renderMarks();
       if(typeof renderGreens === 'function') renderGreens();
+      if(typeof renderPens === 'function') renderPens();
       updatePager(); updateDocHeader();
       centerStage();
     } else if(p.kind === 'image'){
@@ -1859,6 +2276,7 @@
       docCanvas.style.display = 'none';
       if(typeof renderMarks === 'function') renderMarks();
       if(typeof renderGreens === 'function') renderGreens();
+      if(typeof renderPens === 'function') renderPens();
       updatePager(); updateDocHeader();
       centerStage();
     } else if(p.kind === 'pdf'){
@@ -1892,7 +2310,7 @@
   var sharedSheets = null;
   var sharedSelectedId = null;
   function cloneSheets(arr){
-    return (arr || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red' }; });
+    return (arr || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red', def: !!s.def }; });
   }
   /* Sheet density, 0–200% on the slider, starting at 100%.
      Layered model: every full 100% is one whole film, and the
@@ -1930,9 +2348,163 @@
     syncSizeControls();
     return s;
   }
+  /* ---------- which page is in view (横並び) ----------
+     In strip mode there is no re-rendered "current page": the
+     user pans freely across the row of pages, so the current
+     page is derived from the view itself — the page whose box
+     contains the viewport centre (when the centre falls in a
+     gap, the nearer page wins). syncStripCurrentFromView keeps
+     currentPageIdx, the pager (右下の ‹ ページ数 › included),
+     the header, the page list's active row and the per-page
+     globals (marks / greens / pens / sheets, which the drawer
+     controls act on) pointed at that page. It runs from
+     applyPan, i.e. on every pan / pinch / zoom / centring, and
+     does nothing unless the viewed page actually changed, so
+     the DOM work below happens at most once per page crossing. */
+  function stripViewedPageIdx(){
+    if(!isStripMode() || !pages.length || !lastPageW) return currentPageIdx;
+    /* the viewport centre, in strip coordinates, measured
+       along the layout axis: x in 横並び， y in 縦並び (page
+       heights differ per page there, so no single stride can
+       be assumed — the pages are walked via stripPageGeom) */
+    var vertical = displayMode === 'vstrip';
+    var center = vertical
+      ? (scroll.clientHeight / 2 - panY)
+      : (scroll.clientWidth / 2 - panX);
+    var best = 0, bestD = Infinity;
+    for(var i = 0; i < pages.length; i++){
+      var g = stripPageGeom(i);
+      var start = vertical ? g.y : g.x;
+      var size = vertical ? g.h : g.w;
+      if(center >= start && center <= start + size) return i;
+      // the centre is in a gap (or past either end): the page
+      // whose edge it is closest to wins
+      var d = center < start ? start - center : center - (start + size);
+      if(d < bestD){ bestD = d; best = i; }
+    }
+    return best;
+  }
+  function syncStripCurrentFromView(){
+    if(!isStripMode()) return;
+    var idx = stripViewedPageIdx();
+    if(idx === currentPageIdx || !pages[idx]) return;
+    currentPageIdx = idx;
+    syncCurrentKind();
+    var p = currentPage();
+    if(p){
+      if(p.marks) marks = p.marks;
+      if(p.greens) greens = p.greens;
+      if(p.pens) pens = p.pens;
+      if(!sheetPerPage && sharedSheets){
+        sheets = sharedSheets;
+        selectedId = (sharedSelectedId != null && sheets.some(function(s){ return s.id === sharedSelectedId; }))
+          ? sharedSelectedId
+          : (sheets.length ? sheets[sheets.length - 1].id : null);
+      } else if(p.sheets){
+        sheets = p.sheets;
+        selectedId = (p.selectedSheetId != null && sheets.some(function(s){ return s.id === p.selectedSheetId; }))
+          ? p.selectedSheetId
+          : (sheets.length ? sheets[sheets.length - 1].id : null);
+      }
+      if(typeof syncSizeControls === 'function') syncSizeControls();
+    }
+    updatePager();
+    updateDocHeader();
+  }
+  /* ---------- adding a sheet at the centre of the screen ----------
+     A new sheet used to appear at a fixed spot on the page
+     (15%, 37%), wherever the user happened to be looking —
+     zoomed in on a corner, it landed off-screen and had to be
+     hunted for. It now spawns centred on the CURRENT VIEWPORT:
+     the viewport centre is converted into the viewed page's %
+     coordinates and the sheet is placed around it, so it is
+     always right in front of the user. In strip mode the sheet
+     goes to the page under the viewport centre (which becomes
+     the current page, as above); the centre can sit past a
+     page edge or in a gap, in which case the % position lands
+     outside 0–100 — sheet geometry already allows that (sheets
+     may be dragged off the page), and stripSheetPlace maps it
+     back to exactly the screen centre. */
+  function viewCenterSheetPos(w, h){
+    var vr = scroll.getBoundingClientRect();
+    var cxClient = vr.left + vr.width / 2;
+    var cyClient = vr.top + vr.height / 2;
+    if(isStripMode()){
+      var idx = stripViewedPageIdx();
+      var wraps = stripWraps();
+      var wrap = wraps[idx];
+      if(wrap){
+        var r = wrap.getBoundingClientRect();
+        if(r.width && r.height){
+          return {
+            x: (cxClient - r.left) / r.width * 100 - w / 2,
+            y: (cyClient - r.top) / r.height * 100 - h / 2,
+            pageIdx: idx
+          };
+        }
+      }
+    }
+    var sr = stage.getBoundingClientRect();
+    if(!sr.width || !sr.height) return { x: 50 - w / 2, y: 50 - h / 2, pageIdx: currentPageIdx };
+    return {
+      x: (cxClient - sr.left) / sr.width * 100 - w / 2,
+      y: (cyClient - sr.top) / sr.height * 100 - h / 2,
+      pageIdx: currentPageIdx
+    };
+  }
+  /* Add a sheet centred on the screen, recording the undo
+     snapshot here (callers must not push their own). Returns
+     the new sheet, or null when the target page already has
+     the maximum of 6 (addSheet shows the limit toast). */
+  function addSheetInViewCenter(w, h){
+    var pos = viewCenterSheetPos(w, h);
+    if(isStripMode() && pages[pos.pageIdx]){
+      var pg = pages[pos.pageIdx];
+      if(pos.pageIdx !== currentPageIdx){
+        currentPageIdx = pos.pageIdx;
+        syncCurrentKind();
+        updatePager();
+        updateDocHeader();
+      }
+      /* point the globals at the target page, so addSheet's
+         limit check and the sheet itself land on that page
+         (in shared-sheets mode stripSheetsOf returns the one
+         shared array, as everywhere else) */
+      if(pg.marks) marks = pg.marks;
+      if(pg.greens) greens = pg.greens;
+      if(pg.pens) pens = pg.pens;
+      sheets = stripSheetsOf(pg);
+      selectedId = (pg.selectedSheetId != null ? pg.selectedSheetId : null);
+    }
+    if(sheets.length >= 6) return addSheet(pos.x, pos.y, w, h); // toasts the limit, returns null
+    pushUndo();
+    var s = addSheet(pos.x, pos.y, w, h);
+    if(s && isStripMode()) refreshStripOverlays();
+    return s;
+  }
   function getSelected(){
     for(var i=0;i<sheets.length;i++) if(sheets[i].id === selectedId) return sheets[i];
     return sheets[0] || null;
+  }
+  /* The sheet's three resize handles. Right-handed (default):
+     the long handles sit on the left edge and the top edge,
+     the round knob on the top-left corner, leaving the
+     bottom-right of the sheet clear to grab. Left-handed mode
+     mirrors them: long handles on the top edge and the RIGHT
+     edge, the round knob on the top-right corner, so the
+     bottom-left is the clear grab area instead. The resize
+     handlers key off data-dir, and the 'e' / 'ne' variants
+     grow the sheet from the opposite side (see the handle
+     pointerdown handlers). */
+  function sheetHandlesHTML(){
+    if(leftyMode){
+      return '<span class="handle e" data-dir="e"></span>' +
+        '<span class="handle n" data-dir="n"></span>' +
+        '<span class="handle ne" data-dir="ne"></span>';
+    }
+    return '<span class="handle w" data-dir="w"></span>' +
+      '<span class="handle n" data-dir="n"></span>' +
+      '<span class="handle nw" data-dir="nw"></span>';
   }
   function renderSheets(){
     var olds = stage.querySelectorAll('.sheet');
@@ -1946,9 +2518,7 @@
       el.style.width = s.w + '%';
       el.style.height = s.h + '%';
       el.innerHTML = '<span class="film" style="background:' + filmColor() + '"></span><span class="grip"></span>' +
-        '<span class="handle w" data-dir="w"></span>' +
-        '<span class="handle n" data-dir="n"></span>' +
-        '<span class="handle nw" data-dir="nw"></span>';
+        sheetHandlesHTML();
       stage.appendChild(el);
       attachSheetEvents(el, s);
     });
@@ -1970,6 +2540,10 @@
      window so the gesture survives any re-render. */
   function selectSheet(id){
     selectedId = id;
+    /* grabbing a sheet means the user is placing it themselves:
+       it is no longer an untouched initial sheet, so the strip
+       builder must never prune it as one (see makeDefaultSheet) */
+    for(var di = 0; di < sheets.length; di++) if(sheets[di].id === id) sheets[di].def = false;
     if(!sheetPerPage) sharedSelectedId = id;
     var cpSel = currentPage();
     if(cpSel) cpSel.selectedSheetId = id;
@@ -2000,6 +2574,27 @@
         // least ~12% of it overlapping the page so it stays grabbable
         var loX = -(s.w - 12), hiX = 100 - 12;
         var loY = -(s.h - 12), hiY = 100 - 12;
+        // …and it may also roam the whole visible area: at low zoom
+        // (down to 20%) the document is far smaller than the viewport,
+        // so the page-only range above would pen the sheet into that
+        // small rectangle even though most of what is on screen is the
+        // backdrop around the page. Express the viewport itself in
+        // stage % (its edges can sit at very negative / over-100
+        // values when zoomed out) and widen the range to cover it,
+        // keeping the same ~12% of the sheet inside the visible area
+        // so it can always be grabbed back. At high zoom the visible
+        // range sits inside the page range, so nothing changes there.
+        // The two ranges always overlap (clampPan keeps part of the
+        // document on screen), so their union is one interval.
+        var vr = scroll.getBoundingClientRect();
+        var visL = (vr.left - rect.left) / rect.width * 100;
+        var visR = (vr.right - rect.left) / rect.width * 100;
+        var visT = (vr.top - rect.top) / rect.height * 100;
+        var visB = (vr.bottom - rect.top) / rect.height * 100;
+        loX = Math.min(loX, visL - (s.w - 12));
+        hiX = Math.max(hiX, visR - 12);
+        loY = Math.min(loY, visT - (s.h - 12));
+        hiY = Math.max(hiY, visB - 12);
         if(loX > hiX) loX = hiX;
         if(loY > hiY) loY = hiY;
         s.x = Math.min(hiX, Math.max(loX, ox + dx));
@@ -2026,8 +2621,9 @@
         /* focus (i) mode: corner-only resizing — edge handles are
            hidden by CSS, and this refuses an edge drag even if one
            somehow still receives the touch (focusMode is declared
-           later in this scope and is set by the time taps happen) */
-        if(focusMode && h.dataset.dir !== 'nw') return;
+           later in this scope and is set by the time taps happen).
+           The corner is 'nw' right-handed, 'ne' in left-handed mode */
+        if(focusMode && h.dataset.dir !== 'nw' && h.dataset.dir !== 'ne') return;
         ev.preventDefault(); ev.stopPropagation();
         selectSheet(s.id);
         var dir = h.dataset.dir;
@@ -2044,12 +2640,18 @@
           // (right/bottom) edge stays put: pulling the handle grows
           // the sheet towards the left/top and moves its origin,
           // with the clamp applied to the size first so the fixed
-          // edge never drifts when the size hits its limit
+          // edge never drifts when the size hits its limit. In
+          // left-handed mode the side / corner handles sit on the
+          // RIGHT edge instead: the left edge stays put, the size
+          // grows with the drag and the origin never moves
           if(dir === 'w' || dir === 'nw'){
             var nw = Math.min(150, Math.max(10, ow - dx));
             s.x = ox + (ow - nw); s.w = nw;
           }
-          if(dir === 'n' || dir === 'nw'){
+          if(dir === 'e' || dir === 'ne'){
+            s.w = Math.min(150, Math.max(10, ow + dx));
+          }
+          if(dir === 'n' || dir === 'nw' || dir === 'ne'){
             var nh = Math.min(150, Math.max(6, oh - dy));
             s.y = oy + (oh - nh); s.h = nh;
           }
@@ -2109,7 +2711,7 @@
     // ring takes the picked colour
     root.setProperty('--mark-fill', '#ffffff');
   }
-  var mode = 'none'; // none | green | eraser
+  var mode = 'none'; // none | green | pen | eraser
 
   /* Green marker rectangles, stored per page as % geometry
      {x, y, w, h} (top-left corner + size) on the stage, like the
@@ -2126,6 +2728,34 @@
   function applyGreenOpacity(){
     document.documentElement.style.setProperty('--green-alpha', (greenOpacity / 100).toFixed(3));
   }
+
+  /* Pen strokes, stored per page like marks and green markers.
+     A stroke is { id, w, pts } — `pts` is the finger's path as
+     [x, y] pairs in stage % coordinates (the same scheme as
+     everything else, so strokes follow the page through pan and
+     zoom), and `w` is the stroke width as a fraction of the page
+     WIDTH (not height), captured from the thickness slider at
+     draw time: changing the slider later never restyles a stroke
+     already drawn. `pens` always points at the current page's
+     own array. The ink is black only, for now. */
+  var pens = [];
+  var nextPenId = 1;
+  /* Pen thickness on the settings slider, 1–16, default 4. The
+     fraction a slider value becomes is value × 0.0011 of the
+     page width — at the sample's 1240px width the default 4 is
+     about a 5.5px line, 1 is a hairline and 16 is a bold marker
+     weight. Only strokes drawn after a change use the new value. */
+  var penThickness = 4;
+  var PEN_INK = '#111111';
+  function penWidthFraction(){ return penThickness * 0.0011; }
+  /* The stroke currently being drawn, if any: {id, w, pts}.
+     Kept OUT of `pens` until the finger lifts, so a cancelled
+     gesture (pinch, overlay opening) leaves nothing behind, and
+     the pre-stroke undo snapshot taken on commit is still the
+     state before the stroke existed. Declared here (not in the
+     drawing section below) because cancelStageGestures and
+     renderPens both reach it. */
+  var penDrag = null;
   /* Floating button opacity in %, adjustable from the settings
      slider. Default 70%; 100% is the fully opaque look. Pushed into the
      --btn-alpha CSS variable, so moving the slider restyles every
@@ -2224,19 +2854,26 @@
     else if(themeMq.addListener) themeMq.addListener(onThemeMqChange);
   }
 
-  /* ---------- undo (元に戻す) ----------
+  /* ---------- undo (元に戻す) / redo (やり直し) ----------
      Snapshot-based history, capped at 30 entries as specified.
      Each entry is a plain-data copy of what an undoable edit can
-     touch: every page's marks and green markers, plus WHICH
-     sheets exist (so sheet add / delete stay undoable). Sheet
+     touch: every page's marks, green markers and pen strokes,
+     plus WHICH sheets exist (so sheet add / delete stay
+     undoable). Sheet
      position and size are deliberately NOT undo targets: moving
      or resizing a sheet never records an entry, and restoring
      an entry never moves a sheet back (see restoreSheets).
      Page files themselves are NOT copied — only the small
      position data — so 30 entries cost almost nothing.
-     pushUndo() is called BEFORE a mutation. */
+     pushUndo() is called BEFORE a mutation.
+     Redo mirrors undo: performUndo() first parks the current
+     state on redoStack, so performRedo() can re-apply what was
+     just undone. Any NEW edit (pushUndo) clears the redo stack,
+     the usual behaviour — once you do something new, the undone
+     future no longer exists. Both stacks share the 30-entry cap. */
   var UNDO_LIMIT = 30;
   var undoStack = [];
+  var redoStack = [];
   function snapshotState(){
     return {
       pages: pages.map(function(p){
@@ -2244,7 +2881,8 @@
           page: p,
           marks: (p.marks || []).map(function(m){ return { id: m.id, x: m.x, y: m.y }; }),
           greens: (p.greens || []).map(function(g){ return { id: g.id, x: g.x, y: g.y, w: g.w, h: g.h }; }),
-          sheets: (p.sheets || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red' }; }),
+          pens: (p.pens || []).map(function(st){ return { id: st.id, w: st.w, pts: (st.pts || []).map(function(pt){ return [pt[0], pt[1]]; }) }; }),
+          sheets: (p.sheets || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red', def: !!s.def }; }),
           selectedSheetId: (p.selectedSheetId != null ? p.selectedSheetId : null)
         };
       }),
@@ -2258,14 +2896,19 @@
   function updateUndoBtn(){
     var b = document.getElementById('undoBtn');
     if(b) b.disabled = undoStack.length === 0;
+    var r = document.getElementById('redoBtn');
+    if(r) r.disabled = redoStack.length === 0;
   }
   function pushUndoSnapshot(snap){
     undoStack.push(snap || snapshotState());
     while(undoStack.length > UNDO_LIMIT) undoStack.shift();
+    /* a new edit invalidates everything that was undone: the
+       redo history is discarded, as in every standard editor */
+    redoStack.length = 0;
     updateUndoBtn();
   }
   function pushUndo(){ pushUndoSnapshot(null); }
-  function clearUndo(){ undoStack.length = 0; updateUndoBtn(); }
+  function clearUndo(){ undoStack.length = 0; redoStack.length = 0; updateUndoBtn(); }
   /* Restore the SET of sheets from a snapshot while keeping the
      geometry of the live ones: a sheet that exists both in the
      snapshot and right now keeps its current position, size and
@@ -2279,13 +2922,14 @@
     return (snapSheets || []).map(function(s){
       var live = null;
       for(var i = 0; i < cur.length; i++){ if(cur[i].id === s.id){ live = cur[i]; break; } }
-      if(live) return { id: s.id, x: live.x, y: live.y, w: live.w, h: live.h, c: live.c || s.c || 'red' };
-      return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red' };
+      if(live) return { id: s.id, x: live.x, y: live.y, w: live.w, h: live.h, c: live.c || s.c || 'red', def: !!live.def };
+      return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red', def: !!s.def };
     });
   }
-  function performUndo(){
-    if(!undoStack.length) return;
-    var snap = undoStack.pop();
+  /* Apply one snapshot to the live state and repaint. Shared by
+     undo and redo — the two differ only in which stack they pop
+     from and which stack they park the current state on. */
+  function applySnapshot(snap){
     // restore per-page marks / greens, keyed by the page object
     // itself so a page reorder since the snapshot can't mix data
     // between pages (pages added later keep their own data)
@@ -2293,6 +2937,7 @@
       if(!sp.page) return;
       sp.page.marks = sp.marks.map(function(m){ return { id: m.id, x: m.x, y: m.y }; });
       sp.page.greens = sp.greens.map(function(g){ return { id: g.id, x: g.x, y: g.y, w: g.w, h: g.h }; });
+      sp.page.pens = (sp.pens || []).map(function(st){ return { id: st.id, w: st.w, pts: (st.pts || []).map(function(pt){ return [pt[0], pt[1]]; }) }; });
       sp.page.sheets = restoreSheets(sp.sheets, sp.page.sheets);
       sp.page.selectedSheetId = sp.selectedSheetId;
       // keep future sheet ids unique even after a restore
@@ -2305,7 +2950,7 @@
     }
     var cur = currentPage();
     if(cur){
-      marks = cur.marks || []; greens = cur.greens || [];
+      marks = cur.marks || []; greens = cur.greens || []; pens = cur.pens || [];
       if(!sheetPerPage && sharedSheets){
         sheets = sharedSheets;
         selectedId = (sharedSelectedId != null ? sharedSelectedId : null);
@@ -2316,6 +2961,7 @@
     }
     marks.forEach(function(m){ if(m.id >= nextMarkId) nextMarkId = m.id + 1; });
     greens.forEach(function(g){ if(g.id >= nextGreenId) nextGreenId = g.id + 1; });
+    pens.forEach(function(st){ if(st.id >= nextPenId) nextPenId = st.id + 1; });
     if(selectedId !== null && !sheets.some(function(s){ return s.id === selectedId; })){
       selectedId = sheets.length ? sheets[sheets.length - 1].id : null;
       if(cur) cur.selectedSheetId = selectedId;
@@ -2324,18 +2970,100 @@
     renderSheets();
     renderMarks();
     renderGreens();
+    renderPens();
     syncSizeControls();
+    refreshStripOverlays();
+  }
+  function performUndo(){
+    if(!undoStack.length) return;
+    var snap = undoStack.pop();
+    /* park the current state on the redo stack first, so this
+       undo can itself be redone */
+    redoStack.push(snapshotState());
+    while(redoStack.length > UNDO_LIMIT) redoStack.shift();
+    applySnapshot(snap);
     updateUndoBtn();
     toast('元に戻しました。');
   }
+  function performRedo(){
+    if(!redoStack.length) return;
+    var snap = redoStack.pop();
+    /* park the current state back on the undo stack, so this
+       redo can itself be undone again */
+    undoStack.push(snapshotState());
+    while(undoStack.length > UNDO_LIMIT) undoStack.shift();
+    applySnapshot(snap);
+    updateUndoBtn();
+    toast('やり直しました。');
+  }
   document.getElementById('undoBtn').addEventListener('click', performUndo);
+  document.getElementById('redoBtn').addEventListener('click', performRedo);
   document.addEventListener('keydown', function(e){
-    if((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')){
-      if(e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if(!(e.ctrlKey || e.metaKey)) return;
+    if(e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    var k = e.key;
+    if(!e.shiftKey && (k === 'z' || k === 'Z')){
       e.preventDefault();
       performUndo();
+    } else if((e.shiftKey && (k === 'z' || k === 'Z')) || (!e.shiftKey && (k === 'y' || k === 'Y'))){
+      /* Ctrl+Shift+Z / Cmd+Shift+Z, plus the classic Ctrl+Y */
+      e.preventDefault();
+      performRedo();
     }
   });
+  /* ---------- pen strokes (rendering) ----------
+     All of a page's strokes live on one canvas (penCanvas,
+     created with the document elements). Its bitmap resolution
+     follows the document's own: the doc canvas's pixel size for
+     sample / PDF pages (1240 wide for the sample, 1600 for PDF
+     renders), the image's natural size for image pages. CSS
+     stretches the canvas with the stage, so no redraw is needed
+     on pan or zoom — only when the page or its strokes change. */
+  function syncPenCanvasSize(){
+    var p = currentPage();
+    if(!p) return;
+    var w, h;
+    if(p.kind === 'image'){ w = p.w; h = p.h; }
+    else { w = docCanvas.width; h = docCanvas.height; }
+    if(w > 0 && h > 0 && (penCanvas.width !== w || penCanvas.height !== h)){
+      penCanvas.width = w; penCanvas.height = h;
+    }
+  }
+  function paintPenStroke(ctx, W, H, st){
+    if(!st.pts || !st.pts.length) return;
+    ctx.strokeStyle = PEN_INK;
+    ctx.fillStyle = PEN_INK;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(1.2, st.w * W);
+    if(st.pts.length === 1){
+      // a plain tap: a round dot of the stroke's width
+      ctx.beginPath();
+      ctx.arc(st.pts[0][0] / 100 * W, st.pts[0][1] / 100 * H, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    ctx.beginPath();
+    ctx.moveTo(st.pts[0][0] / 100 * W, st.pts[0][1] / 100 * H);
+    for(var i = 1; i < st.pts.length; i++){
+      ctx.lineTo(st.pts[i][0] / 100 * W, st.pts[i][1] / 100 * H);
+    }
+    ctx.stroke();
+  }
+  function renderPens(){
+    syncPenCanvasSize();
+    var ctx = penCanvas.getContext('2d');
+    ctx.clearRect(0, 0, penCanvas.width, penCanvas.height);
+    var W = penCanvas.width, H = penCanvas.height;
+    pens.forEach(function(st){ paintPenStroke(ctx, W, H, st); });
+    // the stroke under the finger right now, drawn live on top
+    if(penDrag) paintPenStroke(ctx, W, H, penDrag);
+  }
+  function cancelPenDrag(){
+    if(!penDrag) return;
+    penDrag = null;
+    renderPens();
+  }
   function renderGreens(){
     var olds = stage.querySelectorAll('.green-rect:not(.preview)');
     for(var i=0;i<olds.length;i++) olds[i].remove();
@@ -2384,28 +3112,35 @@
   }
 
   var greenModeBtn = document.getElementById('greenModeBtn');
+  var penModeBtn = document.getElementById('penModeBtn');
   function setMode(next){
     mode = (mode === next) ? 'none' : next;
-    /* the green marker and the eraser are exclusive modes: turning
-       the marker on stands the eraser down */
-    if(mode === 'green' && eraserOn) setEraser(false);
+    /* the draw modes and the eraser are exclusive: turning a draw
+       mode on stands the eraser down */
+    if((mode === 'green' || mode === 'pen') && eraserOn) setEraser(false);
     greenModeBtn.classList.toggle('active', mode === 'green');
     greenModeBtn.setAttribute('aria-pressed', String(mode === 'green'));
     document.body.classList.toggle('mode-green', mode === 'green');
-    /* no toast on entering green mode — the user asked for the
-       explanation line under the screen to go away; the button
-       turning green already shows the mode is on */
+    penModeBtn.classList.toggle('active', mode === 'pen');
+    penModeBtn.setAttribute('aria-pressed', String(mode === 'pen'));
+    document.body.classList.toggle('mode-pen', mode === 'pen');
+    /* leaving pen mode mid-stroke drops the half-drawn stroke */
+    if(mode !== 'pen') cancelPenDrag();
+    /* no toast on entering a draw mode — the button changing
+       colour already shows the mode is on */
   }
   greenModeBtn.addEventListener('click', function(){ setMode('green'); });
+  penModeBtn.addEventListener('click', function(){ setMode('pen'); });
 
   /* ---------- object eraser (オブジェクト消しゴム) ----------
      The eraser button under the green marker button is a plain
      on/off toggle: while it is on, touching the document erases
-     BOTH kinds of object under the finger — marks and green
-     markers alike (there are no per-target modes). A tap erases
-     one object, and dragging （なぞる） sweeps up everything
-     along the path: a mark is removed on its own, and a green
-     marker is removed as one whole rectangle. Each stroke
+     every kind of object under the finger — marks, pen
+     strokes and green markers alike (there are no per-target
+     modes). A tap erases one object, and dragging （なぞる）
+     sweeps up everything along the path: a mark is removed on
+     its own, a pen stroke as one whole line, and a green
+     marker as one whole rectangle. Each stroke
      records one undo snapshot first, so 「元に戻す」 brings back
      everything the stroke erased. The mode is exclusive with
      the green marker mode: each button stands the other down. */
@@ -2419,6 +3154,12 @@
         greenModeBtn.setAttribute('aria-pressed', 'false');
         document.body.classList.remove('mode-green');
       }
+      if(mode === 'pen'){
+        penModeBtn.classList.remove('active');
+        penModeBtn.setAttribute('aria-pressed', 'false');
+        document.body.classList.remove('mode-pen');
+        cancelPenDrag();
+      }
       mode = 'eraser';
     } else if(mode === 'eraser'){
       mode = 'none';
@@ -2430,16 +3171,55 @@
   eraserBtn.addEventListener('click', function(){
     setEraser(!eraserOn);
   });
-  /* Erase whatever is at a client point — the eraser always
-     targets both marks and green markers. Marks are painted
-     above the green rects, so a mark in reach wins over a
-     marker underneath it; the marker can then be erased with
-     the next pass. findMarkIndexAt is a function declaration
-     from the double-tap section below (hoisted). Undo is
-     batched per stroke: pushEraserUndo records the pre-stroke
-     state only for the first object a stroke erases, so one
-     なぞり drag is a single 「元に戻す」, not one per object
-     it swept up. */
+  /* Index of the pen stroke nearest to a client point, or -1.
+     Hit testing works in on-screen pixels (converted from the
+     strokes' % geometry through the stage rect, whose x and y
+     scales differ), measuring the distance to every segment of
+     every stroke; the topmost (last drawn) stroke in reach
+     wins. The reach is finger-sized: half the stroke's own
+     on-screen width plus a margin, with a floor so even a
+     hairline stroke can be picked up. */
+  function findPenIndexAt(cx, cy){
+    var r = stage.getBoundingClientRect();
+    if(!r.width || !r.height) return -1;
+    var best = -1;
+    for(var i = pens.length - 1; i >= 0; i--){
+      var st = pens[i];
+      if(!st.pts || !st.pts.length) continue;
+      var reach = Math.max(16, st.w * r.width / 2 + 10);
+      var hit = false;
+      if(st.pts.length === 1){
+        var dx0 = cx - (r.left + st.pts[0][0] / 100 * r.width);
+        var dy0 = cy - (r.top + st.pts[0][1] / 100 * r.height);
+        hit = (dx0 * dx0 + dy0 * dy0) <= reach * reach;
+      } else {
+        for(var j = 1; j < st.pts.length && !hit; j++){
+          var ax = r.left + st.pts[j - 1][0] / 100 * r.width;
+          var ay = r.top + st.pts[j - 1][1] / 100 * r.height;
+          var bx = r.left + st.pts[j][0] / 100 * r.width;
+          var by = r.top + st.pts[j][1] / 100 * r.height;
+          var abx = bx - ax, aby = by - ay;
+          var len2 = abx * abx + aby * aby;
+          var t = len2 ? ((cx - ax) * abx + (cy - ay) * aby) / len2 : 0;
+          t = Math.max(0, Math.min(1, t));
+          var px = ax + abx * t - cx, py = ay + aby * t - cy;
+          if(px * px + py * py <= reach * reach) hit = true;
+        }
+      }
+      if(hit){ best = i; break; }
+    }
+    return best;
+  }
+  /* Erase whatever is at a client point — the eraser targets
+     marks, pen strokes and green markers alike. Marks are
+     painted above everything, so a mark in reach wins first;
+     pen strokes sit above the green rects, so they come next,
+     and the marker underneath can then be erased with the next
+     pass. findMarkIndexAt is a function declaration from the
+     double-tap section below (hoisted). Undo is batched per
+     stroke: pushEraserUndo records the pre-stroke state only
+     for the first object a stroke erases, so one なぞり drag
+     is a single 「元に戻す」, not one per object it swept up. */
   function pushEraserUndo(){
     if(eraserStroke && eraserStroke.undoPushed) return;
     pushUndo();
@@ -2452,6 +3232,14 @@
       marks.splice(idx, 1);
       renderMarks();
       toast('印を消しました。');
+      return true;
+    }
+    var pIdx = findPenIndexAt(cx, cy);
+    if(pIdx >= 0){
+      pushEraserUndo();
+      pens.splice(pIdx, 1);
+      renderPens();
+      toast('ペンの線を消しました。');
       return true;
     }
     var r = stage.getBoundingClientRect();
@@ -2490,6 +3278,7 @@
       setDrawer(false);
       setPagesPanel(false);
       if(mode === 'green') setMode('green'); // toggle back off
+      if(mode === 'pen') setMode('pen'); // toggle back off: a hidden pen must not keep drawing
       if(eraserOn) setEraser(false); // a hidden eraser must not keep erasing
     }
   }
@@ -2507,6 +3296,13 @@
     greenOpacity = parseFloat(this.value);
     document.getElementById('greenAlphaOut').textContent = this.value + '%';
     applyGreenOpacity();
+  });
+  /* pen thickness: only strokes drawn from now on pick the new
+     value up (each stroke stores its own width — see the pen
+     state above), so this listener restyles nothing on the page */
+  document.getElementById('penSizeRange').addEventListener('input', function(){
+    penThickness = parseFloat(this.value);
+    document.getElementById('penSizeOut').textContent = this.value;
   });
   document.getElementById('btnAlphaRange').addEventListener('input', function(){
     btnOpacity = parseFloat(this.value);
@@ -2556,6 +3352,7 @@
   scroll.addEventListener('pointerdown', function(ev){
     if(overlayOpen) return; // menu open: document is inert
     if(mode !== 'green' || greenDrag) return;
+    if(isStripMode()) return; // strip modes draw markers on the strip stage instead
     if(ev.pointerType === 'mouse' && ev.button !== 0) return;
     var p = stagePoint(ev.clientX, ev.clientY);
     if(!p.inside) return;
@@ -2589,6 +3386,140 @@
   });
   window.addEventListener('pointercancel', function(ev){
     if(greenDrag && ev.pointerId === greenDrag.id) cancelGreenDrag();
+  });
+
+  /* ---------- pen drawing ----------
+     In pen mode a drag draws a freehand black stroke that
+     follows the finger: the path is sampled into stage %
+     points (a new point only once the finger has moved a
+     little, so slow careful strokes stay smooth and the point
+     count stays small), painted live on the pen canvas, and
+     committed to the current page when the finger lifts. A
+     plain tap leaves a round dot. One finger in this mode
+     never pans the document — the pan handler stands down
+     while mode is 'pen', exactly like green marker mode — and
+     a second finger cancels the stroke, so starting a pinch
+     never leaves a stray line. The stroke's width is captured
+     from the thickness slider when the stroke STARTS.
+
+     Apple Pencil fixes (the pencil dropped fast strokes that
+     a finger drew fine):
+     1. Coalesced events. A pencil reports its position far
+        more often than a finger, and the browser delivers
+        pointermove only about once per frame, folding the
+        samples since the last delivery into ONE event whose
+        own clientX/Y is just the latest sample. Reading only
+        that point threw the folded samples away, so the faster
+        the stroke the more of its path never reached the page.
+        penSamples() below returns every folded sample
+        (getCoalescedEvents), falling back to the event itself
+        where the API is missing, and the move handlers walk
+        them all.
+     2. Incremental live painting. The live stroke used to be
+        repainted by clearing the canvas and redrawing EVERY
+        stroke on every move — work that grows with every point
+        ever drawn, so under the pencil's denser input the main
+        thread fell behind and the browser folded / dropped
+        even more moves. A move now paints only the new
+        segments onto the canvas as they arrive
+        (paintLivePenSegment / paintLiveStripPenSegment); the
+        full repaint still happens on commit / cancel / page
+        changes, where it belongs.
+     3. The lift point. pointerup never added its own position,
+        so the stretch from the last move sample to where the
+        pen actually lifted was always missing — short for a
+        slow finger, long for a fast pencil lift. Both up
+        handlers now append the lift point (through the same
+        sampling step) before committing. */
+  function penPoint(cx, cy){
+    var p = stagePoint(cx, cy);
+    return [p.x, p.y];
+  }
+  /* Every position sample folded into a pointer event, oldest
+     first: the coalesced list where the browser provides it
+     (Safari / Chrome do for pencil and touch alike), otherwise
+     the event itself as the single sample. */
+  function penSamples(ev){
+    if(ev && typeof ev.getCoalescedEvents === 'function'){
+      var list = ev.getCoalescedEvents();
+      if(list && list.length) return list;
+    }
+    return [ev];
+  }
+  /* One live segment of the stroke being drawn, painted
+     straight onto a pen canvas without touching anything else
+     on it — the incremental counterpart of paintPenStroke,
+     with the same ink, caps and width rule. */
+  function paintPenSegment(ctx, W, H, w, a, b){
+    ctx.strokeStyle = PEN_INK;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(1.2, w * W);
+    ctx.beginPath();
+    ctx.moveTo(a[0] / 100 * W, a[1] / 100 * H);
+    ctx.lineTo(b[0] / 100 * W, b[1] / 100 * H);
+    ctx.stroke();
+  }
+  function paintLivePenSegment(a, b){
+    if(!penCanvas.width || !penCanvas.height) return;
+    paintPenSegment(penCanvas.getContext('2d'), penCanvas.width, penCanvas.height, penDrag.w, a, b);
+  }
+  scroll.addEventListener('pointerdown', function(ev){
+    if(overlayOpen) return; // menu open: document is inert
+    if(mode !== 'pen' || penDrag) return;
+    if(isStripMode()) return; // strip modes draw strokes on the strip stage instead
+    if(ev.pointerType === 'mouse' && ev.button !== 0) return;
+    var p = stagePoint(ev.clientX, ev.clientY);
+    if(!p.inside) return;
+    penDrag = { id: ev.pointerId, w: penWidthFraction(), pts: [[p.x, p.y]] };
+    renderPens();
+  });
+  window.addEventListener('pointermove', function(ev){
+    if(!penDrag || ev.pointerId !== penDrag.id) return;
+    if(typeof pointers !== 'undefined' && pointers.size > 1){ cancelPenDrag(); return; }
+    var r = stage.getBoundingClientRect();
+    if(!r.width || !r.height) return;
+    // walk every sample folded into this event (see the note
+    // above): the pencil's in-between positions are points of
+    // the stroke too, not just the event's own final position
+    var samples = penSamples(ev);
+    for(var i = 0; i < samples.length; i++){
+      var p = penPoint(samples[i].clientX, samples[i].clientY);
+      var last = penDrag.pts[penDrag.pts.length - 1];
+      // sample in screen pixels (about 3px steps): the % scales
+      // of x and y differ, so the distance is measured on screen
+      var dx = (p[0] - last[0]) / 100 * r.width;
+      var dy = (p[1] - last[1]) / 100 * r.height;
+      if(dx * dx + dy * dy < 9) continue;
+      penDrag.pts.push(p);
+      // paint just this segment: no full-canvas repaint per move
+      paintLivePenSegment(last, p);
+    }
+  });
+  window.addEventListener('pointerup', function(ev){
+    if(!penDrag || ev.pointerId !== penDrag.id) return;
+    var st = penDrag;
+    penDrag = null;
+    // append the lift point itself, so the stroke reaches the
+    // spot the pen actually left the page (same sampling step
+    // as the move handler, measured on screen)
+    var r = stage.getBoundingClientRect();
+    if(r.width && r.height && st.pts.length){
+      var p = penPoint(ev.clientX, ev.clientY);
+      var last = st.pts[st.pts.length - 1];
+      var dx = (p[0] - last[0]) / 100 * r.width;
+      var dy = (p[1] - last[1]) / 100 * r.height;
+      if(dx * dx + dy * dy >= 9) st.pts.push(p);
+    }
+    // the pre-stroke snapshot is taken only now: the stroke was
+    // never part of `pens` while it was being drawn, so this is
+    // still exactly the state before it existed
+    pushUndo();
+    pens.push({ id: nextPenId++, w: st.w, pts: st.pts });
+    renderPens();
+  });
+  window.addEventListener('pointercancel', function(ev){
+    if(penDrag && ev.pointerId === penDrag.id) cancelPenDrag();
   });
 
   /* ---------- double-click / double-tap: mode-dependent ----------
@@ -2658,6 +3589,12 @@
     return addMarkAt(cx, cy);
   }
   function handleDoubleTap(cx, cy){
+    if(isStripMode()) return false; // the strip stage runs its own double-tap handling
+    if(mode === 'pen'){
+      /* pen strokes are drawn by dragging; a double-tap must not
+         stamp a mark or delete anything underneath the pen */
+      return false;
+    }
     if(mode === 'eraser'){
       /* erasing happens on eraser strokes — taps and なぞり drags
          (see the eraser stroke tracker below); a double-tap must
@@ -2739,6 +3676,7 @@
   scroll.addEventListener('pointerdown', function(ev){
     if(overlayOpen) return; // menu open: document is inert
     if(mode !== 'eraser') return;
+    if(isStripMode()) return; // strip modes erase on the strip stage instead
     if(eraserStroke){ eraserStroke = null; return; } // second finger: a pinch, not a stroke
     if(ev.pointerType === 'mouse' && ev.button !== 0) return;
     eraserStroke = { id: ev.pointerId, lx: ev.clientX, ly: ev.clientY, undoPushed: false };
@@ -2785,7 +3723,7 @@
       /* with no sheet selected the preset CREATES one — adding a
          sheet stays undoable, so that branch records history.
          Resizing / repositioning an existing sheet does not. */
-      var s = getSelected(); if(!s){ pushUndo(); addSheet(4, 10, 92, 40); return; }
+      var s = getSelected(); if(!s){ addSheetInViewCenter(92, 40); return; }
       var p = b.dataset.preset;
       if(p === 'full'){ s.x = 0; s.y = 0; s.w = 100; s.h = 100; }
       if(p === 'half'){ s.w = 92; s.h = 46; s.x = Math.min(s.x, 8); s.y = Math.min(s.y, 54); }
@@ -2794,9 +3732,10 @@
     });
   });
   document.getElementById('addSheet').addEventListener('click', function(){
-    if(sheets.length >= 6){ addSheet(15, 37, 70, 26); return; } // addSheet shows the limit toast
-    pushUndo();
-    var s = addSheet(15, 37, 70, 26);
+    /* the new sheet appears in the middle of the screen the
+       user is looking at right now (see addSheetInViewCenter,
+       which also records the undo snapshot) */
+    var s = addSheetInViewCenter(70, 26);
     if(s) toast('シートを追加しました。ドラッグで場所を合わせてください。');
   });
   document.getElementById('delSheet').addEventListener('click', function(){
@@ -2915,30 +3854,68 @@
     document.body.classList.toggle('nav-left', !on);
   });
 
+  /* ---------- left-handed mode toggle ----------
+     Default OFF. ON puts .lefty on <body>, which mirrors
+     almost every floating control to the opposite side and
+     slides the drawer in from the left (see the body.lefty
+     CSS rules); the document title (top-left) and the zoom
+     display (top-right) stay where they are, with the title
+     shifting right to sit beside the hamburger menu. The
+     sheet handles are DOM, not CSS, so both sheet renders
+     are rebuilt here to swap the handle set (sheetHandlesHTML
+     picks 'e' / 'ne' instead of 'w' / 'nw'). Purely a display
+     setting — page turning, including the page-nav pill's
+     flick direction, is deliberately untouched. */
+  var leftyToggle = document.getElementById('leftyToggle');
+  function setLefty(on){
+    leftyMode = on;
+    leftyToggle.setAttribute('aria-checked', String(on));
+    document.body.classList.toggle('lefty', on);
+    renderSheets();
+    refreshStripSheetsOnly();
+  }
+  leftyToggle.addEventListener('click', function(){
+    setLefty(!(leftyToggle.getAttribute('aria-checked') === 'true'));
+  });
+
   /* ---------- confirmation dialog （はい／いいえ） ----------
-     One shared in-page dialog for every destructive action
+     One shared in-page dialog for every confirmation
      (the sandboxed page has no native confirmation). askYesNo
      stores the 「はい」 callback; 「いいえ」, a tap on the dimmed
-     area, or Escape simply closes it and nothing happens. */
+     area, or Escape simply closes it and nothing happens.
+     opts.noText relabels the negative button (the 30ページ
+     warnings below use 「キャンセル」 instead of 「いいえ」),
+     and opts.onNo runs when the dialog closes any way other
+     than 「はい」. */
   var confirmBackdrop = document.getElementById('confirmBackdrop');
   var yesNoCb = null;
-  function askYesNo(msg, onYes){
+  var yesNoNoCb = null;
+  function askYesNo(msg, onYes, opts){
+    opts = opts || {};
     document.getElementById('confirmMsg').textContent = msg;
+    document.getElementById('confirmNo').textContent = opts.noText || 'いいえ';
     yesNoCb = onYes;
+    yesNoNoCb = opts.onNo || null;
     confirmBackdrop.hidden = false;
-    // reflow once unhidden, so the slide-in transition still
-    // runs from the off-screen position
+    // reflow once unhidden, so the box's rise-in transition
+    // still runs from its lowered start position (the dim
+    // backdrop itself has no transition and is already fully
+    // shown at this point)
     void confirmBackdrop.offsetWidth;
     confirmBackdrop.classList.add('show');
   }
   function closeYesNo(){
+    var noCb = yesNoNoCb;
     confirmBackdrop.classList.remove('show');
     confirmBackdrop.hidden = true;
     yesNoCb = null;
+    yesNoNoCb = null;
+    if(noCb) noCb();
   }
   function yesNoIsOpen(){ return confirmBackdrop.classList.contains('show'); }
   document.getElementById('confirmYes').addEventListener('click', function(){
     var cb = yesNoCb;
+    yesNoNoCb = null; // 「はい」 is not a cancel: drop the onNo hook first
     closeYesNo();
     if(cb) cb();
   });
@@ -2947,8 +3924,8 @@
     if(e.target === confirmBackdrop) closeYesNo();
   });
 
-  /* ---------- clear all marks / green markers ----------
-     The two danger buttons at the bottom of the マーカーと印
+  /* ---------- clear all marks / green markers / pen strokes ----------
+     The danger buttons at the bottom of the マーカーと印とペン
      settings card. "すべて" means every page, not just the one
      on screen — the confirmation message says so, with the
      count, before anything is touched. Clearing empties each
@@ -2964,6 +3941,7 @@
       pushUndo();
       pages.forEach(function(p){ if(p.marks) p.marks.length = 0; });
       renderMarks();
+      refreshStripOverlays();
       toast('すべての印を消しました。');
     });
   });
@@ -2975,7 +3953,20 @@
       pushUndo();
       pages.forEach(function(p){ if(p.greens) p.greens.length = 0; });
       renderGreens();
+      refreshStripOverlays();
       toast('すべての緑マーカーを消しました。');
+    });
+  });
+  document.getElementById('clearPensBtn').addEventListener('click', function(){
+    var total = 0;
+    pages.forEach(function(p){ total += (p.pens || []).length; });
+    if(!total){ toast('消すペンの線がありません。'); return; }
+    askYesNo('すべてのページのペンの線（' + total + '本）を消しますか？', function(){
+      pushUndo();
+      pages.forEach(function(p){ if(p.pens) p.pens.length = 0; });
+      renderPens();
+      refreshStripOverlays();
+      toast('すべてのペンの線を消しました。');
     });
   });
 
@@ -2984,12 +3975,14 @@
      shipped with: sheets shown, the selected
      sheet back to the default 60% × 30%, density 100%, mark size 100%, mark colour
      back to the original blue (hue 216), green marker opacity
-     84%, button opacity 70%, per-page sheet saving ON (via
+     84%, pen thickness back to 4, button opacity 70%, per-page sheet saving ON (via
      setSheetPerPage, so switching back from OFF copies the shared
      sheets into every page exactly like toggling it by hand),
      the dotted backdrop back ON,
      the warm filter back to 20%, the peek (eye) button back
      to shown, the page-nav position back to the bottom-right,
+     left-handed mode back OFF (via setLefty, so the sheet
+     handles swap back too),
      and the theme back to its default システムの設定に合わせる.
      Like the clear-all buttons above, it asks はい／いいえ
      first. (The sheet-size reset is not recorded in the undo
@@ -3017,6 +4010,9 @@
     document.getElementById('greenAlphaRange').value = 84;
     document.getElementById('greenAlphaOut').textContent = '84%';
     applyGreenOpacity();
+    penThickness = 4;
+    document.getElementById('penSizeRange').value = 4;
+    document.getElementById('penSizeOut').textContent = '4';
     btnOpacity = 70;
     document.getElementById('btnAlphaRange').value = 70;
     document.getElementById('btnAlphaOut').textContent = '70%';
@@ -3032,6 +4028,11 @@
     document.body.classList.remove('hide-peek');
     navSideToggle.setAttribute('aria-checked', 'false');
     document.body.classList.remove('nav-left');
+    setLefty(false);
+    setDisplayMode('single');
+    gapFrac = 0.05;
+    document.getElementById('gapRange').value = 5;
+    document.getElementById('gapOut').textContent = '5%';
     setThemeMode('system');
     toast('設定をすべてデフォルトに戻しました。');
   }
@@ -3061,6 +4062,10 @@
     // are always the first thing the hamburger shows
     if(open) showDrawerView(null);
     syncOverlayLock();
+    /* sheet / mark changes made inside the drawer were applied
+       to the (hidden) single-page stage; when the drawer closes,
+       re-sync the strip's overlays so 横並び shows them too */
+    if(!open) refreshStripOverlays();
   }
   menuBtn.addEventListener('click', function(){ setDrawer(true); });
   /* lock the stage from the press itself, not from the click:
@@ -3118,24 +4123,38 @@
      so a zoom can anchor on ANY point — including near the edges,
      where scroll offsets used to clamp and the anchor drifted away. */
   var panX = 0, panY = 0;
+  /* The element the pan / zoom machinery actually moves: the
+     single-page stage, or the strip stage while 横並び is
+     showing. Everything else about pan / zoom is shared. */
+  function viewEl(){ return isStripMode() ? stripStage : stage; }
   function clampPan(){
     var vw = scroll.clientWidth, vh = scroll.clientHeight;
-    var w = stage.offsetWidth, h = stage.offsetHeight;
+    var w = viewEl().offsetWidth, h = viewEl().offsetHeight;
     var keep = 48; // always leave at least this much of the document on screen
     panX = Math.max(-(w - keep), Math.min(vw - keep, panX));
     panY = Math.max(-(h - keep), Math.min(vh - keep, panY));
   }
   function applyPan(){
-    stage.style.left = panX + 'px';
-    stage.style.top = panY + 'px';
+    var el = viewEl();
+    el.style.left = panX + 'px';
+    el.style.top = panY + 'px';
+    /* 横並び: the page under the viewport centre IS the page
+       being viewed, so the pager's notion of "current page"
+       follows every pan / pinch (see syncStripCurrentFromView
+       in the sheets section — a hoisted function declaration).
+       In single mode the displayed page is the current page by
+       construction, so there is nothing to sync. */
+    if(isStripMode()) syncStripCurrentFromView();
   }
   function centerStage(){
+    if(isStripMode()){ centerStripView(); return; }
     panX = (scroll.clientWidth - stage.offsetWidth) / 2;
     panY = (scroll.clientHeight - stage.offsetHeight) / 2;
     clampPan(); applyPan();
   }
   function applyZoom(){
-    stage.style.width = zoom + '%';
+    if(isStripMode()) layoutStrip();
+    else stage.style.width = zoom + '%';
     document.getElementById('zoomVal').textContent = Math.round(zoom) + '%';
   }
   /* Zoom while keeping the document point under (ax, ay) fixed on
@@ -3144,17 +4163,17 @@
   function setZoom(z, ax, ay){
     var vr = scroll.getBoundingClientRect();
     if(ax === undefined){ ax = vr.left + vr.width / 2; ay = vr.top + vr.height / 2; }
-    var r = stage.getBoundingClientRect();
+    var r = viewEl().getBoundingClientRect();
     var fx = (ax - r.left) / r.width, fy = (ay - r.top) / r.height;
     zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
     applyZoom();
-    panX = (ax - vr.left) - fx * stage.offsetWidth;
-    panY = (ay - vr.top) - fy * stage.offsetHeight;
+    panX = (ax - vr.left) - fx * viewEl().offsetWidth;
+    panY = (ay - vr.top) - fy * viewEl().offsetHeight;
     clampPan(); applyPan();
   }
   document.getElementById('zoomIn').addEventListener('click', function(){ setZoom(zoom + 25); });
   document.getElementById('zoomOut').addEventListener('click', function(){ setZoom(zoom - 25); });
-  window.addEventListener('resize', function(){ clampPan(); applyPan(); });
+  window.addEventListener('resize', function(){ layoutStrip(); clampPan(); applyPan(); });
 
   /* Pinch zoom + one-finger pan on the stage background.
      Pointers are tracked at the viewport; sheet elements keep their
@@ -3179,7 +4198,7 @@
       pinchActive = true;
       panStart = null;
       var g = pinchGeom();
-      var r = stage.getBoundingClientRect();
+      var r = viewEl().getBoundingClientRect();
       pinchStart = {
         dist: Math.max(g.dist, 1), zoom: zoom,
         fx: (g.cx - r.left) / r.width, fy: (g.cy - r.top) / r.height
@@ -3199,8 +4218,8 @@
       zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, pinchStart.zoom * g.dist / pinchStart.dist));
       applyZoom();
       // glue the grabbed stage point under the moving finger midpoint
-      panX = (g.cx - vr.left) - pinchStart.fx * stage.offsetWidth;
-      panY = (g.cy - vr.top) - pinchStart.fy * stage.offsetHeight;
+      panX = (g.cx - vr.left) - pinchStart.fx * viewEl().offsetWidth;
+      panY = (g.cy - vr.top) - pinchStart.fy * viewEl().offsetHeight;
       clampPan(); applyPan();
     } else if(pointers.size === 1 && panStart){
       panX = panStart.px + (ev.clientX - panStart.x);
@@ -3242,24 +4261,57 @@
       var img = new Image();
       img.onload = function(){
         var sh = makeDefaultSheet();
-        resolve({ kind: 'image', name: file.name, url: url, w: img.naturalWidth, h: img.naturalHeight, marks: [], greens: [], sheets: [sh], selectedSheetId: sh.id });
+        resolve({ kind: 'image', name: file.name, url: url, w: img.naturalWidth, h: img.naturalHeight, marks: [], greens: [], pens: [], sheets: [sh], selectedSheetId: sh.id });
       };
       img.onerror = function(){ try{ URL.revokeObjectURL(url); }catch(e){} reject(new Error('image')); };
       img.src = url;
     });
   }
-  function createPdfPages(file){
+  /* PDF documents parsed only to COUNT their pages for the
+     30-page confirmation in handleFiles, keyed by their File so
+     the real load reuses the parse instead of doing it twice.
+     An entry leaves the map as soon as the load takes ownership
+     of the document, and dropCountedPdfDocs destroys whatever
+     is left when a load is cancelled at the confirmation. */
+  var countedPdfDocs = new Map();
+  function loadPdfDoc(file){
     if(typeof pdfjsLib === 'undefined'){
       return Promise.reject(new Error('pdfjs'));
     }
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    return file.arrayBuffer().then(function(buf){
+    if(countedPdfDocs.has(file)) return countedPdfDocs.get(file);
+    var p = file.arrayBuffer().then(function(buf){
       return pdfjsLib.getDocument({ data: buf }).promise;
-    }).then(function(pdf){
+    });
+    countedPdfDocs.set(file, p);
+    // a failed parse is not kept cached: the real load retries
+    // it and reports the failure itself, as it always has
+    p.catch(function(){ countedPdfDocs.delete(file); });
+    return p;
+  }
+  /* How many pages one file would add, without loading it as a
+     document: a PDF reports its page count, an image is always
+     exactly one page, and a file that cannot even be counted
+     counts as 0 (the load below will fail on it and say so). */
+  function countFilePages(file){
+    if(isPdfFile(file)){
+      return loadPdfDoc(file).then(function(pdf){ return pdf.numPages; }, function(){ return 0; });
+    }
+    return Promise.resolve(1);
+  }
+  function dropCountedPdfDocs(){
+    countedPdfDocs.forEach(function(p){
+      p.then(function(pdf){ if(pdf && pdf.destroy) pdf.destroy(); }, function(){});
+    });
+    countedPdfDocs.clear();
+  }
+  function createPdfPages(file){
+    return loadPdfDoc(file).then(function(pdf){
+      countedPdfDocs.delete(file); // the pages own the document now
       var out = [];
       for(var i = 1; i <= pdf.numPages; i++){
         var sh = makeDefaultSheet();
-        out.push({ kind: 'pdf', name: file.name, pdfDoc: pdf, pageNum: i, marks: [], greens: [], sheets: [sh], selectedSheetId: sh.id });
+        out.push({ kind: 'pdf', name: file.name, pdfDoc: pdf, pageNum: i, marks: [], greens: [], pens: [], sheets: [sh], selectedSheetId: sh.id });
       }
       return out;
     });
@@ -3272,13 +4324,40 @@
   /* Load one or more files as pages. mode 'replace' swaps the whole
      document; mode 'append' adds the new pages after the current
      ones (the built-in sample is replaced, not kept) and jumps to
-     the first added page so the addition is visible at once. */
+     the first added page so the addition is visible at once.
+     Before anything is loaded, the incoming pages are counted:
+     when the document would reach 30 pages in total, a
+     confirmation （はい／キャンセル） asks first, because a
+     document that large can take a while to load — choosing
+     キャンセル loads nothing and leaves the document untouched. */
   function handleFiles(fileList, mode){
     var files = Array.prototype.slice.call(fileList || []);
     if(!files.length) return;
     var supported = files.filter(function(f){ return isPdfFile(f) || isImageFile(f); });
     if(!supported.length){ toast('PDFか画像ファイルを選んでください。'); return; }
     var skipped = files.length - supported.length;
+    // pages already here that would survive the load: 'replace'
+    // discards everything, and 'append' onto the built-in sample
+    // replaces the sample instead of adding to it
+    var base = (mode === 'append' && !isSampleDoc()) ? pages.length : 0;
+    var countChain = Promise.resolve(0);
+    supported.forEach(function(file){
+      countChain = countChain.then(function(n){
+        return countFilePages(file).then(function(c){ return n + c; });
+      });
+    });
+    countChain.then(function(newCount){
+      var total = base + newCount;
+      if(total >= 30){
+        askYesNo('合計' + total + 'ページになります。読み込みに時間がかかるかもしれませんが、よろしいですか？', function(){
+          loadFiles(supported, mode, skipped);
+        }, { noText: 'キャンセル', onNo: dropCountedPdfDocs });
+      } else {
+        loadFiles(supported, mode, skipped);
+      }
+    });
+  }
+  function loadFiles(supported, mode, skipped){
     toast('読み込み中…');
     // keep the files in the order the user picked them
     var chain = Promise.resolve([]);
@@ -3325,6 +4404,7 @@
           toast('画像を読み込みました。');
         }
       }
+      refreshStripFull(true);
     });
   }
   function handleFile(file){ if(file) handleFiles([file], 'replace'); }
@@ -3361,6 +4441,7 @@
       if(currentPage() !== requestedPage) return;
       if(typeof renderMarks === 'function') renderMarks();
       if(typeof renderGreens === 'function') renderGreens();
+      if(typeof renderPens === 'function') renderPens();
       updatePager();
       updateDocHeader();
       centerStage();
@@ -3429,6 +4510,7 @@
   document.getElementById('sampleBtn').addEventListener('click', function(){
     drawSample();
     setDrawer(false);
+    refreshStripFull(true);
     toast('サンプルを表示しました。');
   });
 
@@ -3452,8 +4534,9 @@
      export resolution (PDF source pages through pdf.js at the
      same 1600px width the viewer uses, image pages at their
      natural size capped at 2000px wide, the sample re-painted),
-     the chosen elements (green markers and/or marks) are drawn
-     over it in page-% coordinates exactly as they sit on screen,
+     the chosen elements (green markers, marks and/or pen
+     strokes) are drawn over it in page-% coordinates exactly as
+     they sit on screen,
      and the result is JPEG-encoded and embedded into a small
      hand-built PDF — one PDF page per document page, sized to
      the page's own aspect. No library and no network: the file
@@ -3465,9 +4548,9 @@
   var exporting = false;
   function exportOptions(){
     var v = document.getElementById('exportTarget').value;
-    return { greens: v === 'green' || v === 'all', marks: v === 'marks' || v === 'all' };
+    return { greens: v === 'green' || v === 'all', marks: v === 'marks' || v === 'all', pens: v === 'pen' || v === 'all' };
   }
-  var EXPORT_TARGET_NAMES = { all: 'すべて', green: '緑マーカーのみ', marks: '印のみ', none: 'なし（ページのみ）' };
+  var EXPORT_TARGET_NAMES = { all: 'すべて', green: '緑マーカーのみ', marks: '印のみ', pen: 'ペンのみ', none: 'なし（ページのみ）' };
   function setExportBusy(busy){
     exporting = busy;
     document.getElementById('exportPdfBtn').disabled = busy;
@@ -3563,6 +4646,20 @@
   function paintExportAnnotations(canvas, page, opts){
     var W = canvas.width, H = canvas.height;
     var ctx = canvas.getContext('2d');
+    if(opts.pens){
+      // pen strokes first among the annotations: they are ink on
+      // the paper itself, so green markers and marks paint over
+      // them exactly as they layer on screen. Each stroke keeps
+      // the width it was drawn with (a fraction of the page
+      // width), so it scales with the export resolution.
+      ctx.strokeStyle = PEN_INK;
+      ctx.fillStyle = PEN_INK;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      (page.pens || []).forEach(function(st){
+        paintPenStroke(ctx, W, H, st);
+      });
+    }
     if(opts.greens){
       ctx.fillStyle = 'rgba(0,66,26,' + (greenOpacity / 100).toFixed(3) + ')';
       (page.greens || []).forEach(function(g){
@@ -3742,6 +4839,1413 @@
   }
   document.getElementById('exportPdfBtn').addEventListener('click', exportPdf);
   document.getElementById('exportImgBtn').addEventListener('click', exportImage);
+
+  /* ---------- strip （横並び・縦並び） display modes ----------
+     The multi-page display modes, switched from 設定's 表示
+     card only. Every page gets its own .strip-page box inside
+     #stripStage, laid out like sheets of paper on a desk — in
+     a horizontal row in 横並び ('strip'), in a vertical column
+     in 縦並び ('vstrip'); the stage's flex direction is the
+     only structural difference, and stripPageGeom owns the
+     axis-dependent geometry. The boxes are sized by
+     layoutStrip from the shared zoom (100% = one page exactly
+     fills the viewport width, the same meaning as single mode)
+     and the gap slider (gapFrac, a fraction of one page's
+     width, shared by both orientations).
+     Pan / pinch / the zoom buttons are the existing machinery —
+     viewEl() points it at the strip stage while this mode is on,
+     and the ‹ › pager pans the strip so the chosen page sits in
+     the middle instead of re-rendering (see goToPage).
+     Each .strip-page is its own positioning context with its
+     page's own aspect, so the %-based overlays (green markers,
+     marks, pen canvas) work inside it unchanged. The one
+     exception is the sheets: they render into #stripSheetLayer,
+     a strip-wide layer laid over all the page boxes, so a sheet
+     is always in front of every page — dragged across a page
+     boundary it covers the next page instead of sliding under
+     it (see stripSheetPlace for how the %-of-page data maps
+     onto the layer). The renderers below mirror the single-page
+     ones (renderSheets / renderGreens / renderMarks / renderPens)
+     per page box, and the interactions mirror theirs too —
+     sheets drag and resize against their page's geometry,
+     double-tap stamps
+     / removes marks (and deletes green markers in green mode),
+     and the green marker / pen / eraser modes draw and erase on
+     whichever page the finger is on. All edits write to the same
+     per-page data (and the same undo snapshots), so switching
+     back to ページ切り替え shows everything exactly as it was
+     left. PDF pages render at 1200px wide here (the single view
+     uses 1600) — a strip shows many pages at once, and 1200 is
+     still sharper than the screen at any sane zoom. */
+  var stripBuildToken = 0;
+  var lastPageW = 0, lastGapPx = 0;
+  var stripGreenDrag = null;    // {id, pg, wrap, sx, sy, el}
+  var stripPenDrag = null;      // {id, pg, wrap, w, pts}
+  var stripEraserStroke = null; // {id, pg, wrap, lx, ly, undoPushed}
+  var stripTapDown = null;      // pointer-down record for strip double-taps
+  var stripLastTap = null;      // {pg, x, y, t}
+
+  function syncDisplaySeg(){
+    document.querySelectorAll('[data-display-opt]').forEach(function(b){
+      var on = b.getAttribute('data-display-opt') === displayMode;
+      b.classList.toggle('sel', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  function setDisplayMode(m){
+    if(m !== 'single' && m !== 'strip' && m !== 'vstrip') return;
+    if(m === displayMode){ syncDisplaySeg(); return; }
+    displayMode = m;
+    syncDisplaySeg();
+    cancelStageGestures();
+    if(isStripMode()){
+      stage.style.display = 'none';
+      stripStage.style.display = 'flex';
+      /* the two strip layouts share the one stage element: the
+         flex direction is the only structural difference */
+      stripStage.style.flexDirection = (m === 'vstrip') ? 'column' : 'row';
+      buildStrip();
+      centerStripView();
+      toast(m === 'vstrip' ? '縦並び表示に切り替えました。' : '横並び表示に切り替えました。');
+    } else {
+      stripStage.style.display = 'none';
+      stage.style.display = '';
+      renderCurrentPage();
+      toast('ページ切り替え表示に切り替えました。');
+    }
+  }
+  document.querySelectorAll('[data-display-opt]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var m = b.getAttribute('data-display-opt');
+      // With 30 or more pages on hand, switching the display
+      // mode can take a while too, so it asks first with the
+      // same はい／キャンセル confirmation as the file-load
+      // warning; キャンセル leaves the mode (and the segmented
+      // control, which follows displayMode) exactly as it was.
+      if(m !== displayMode && pages.length >= 30){
+        askYesNo('全' + pages.length + 'ページあります。表示モードの切り替えに時間がかかるかもしれませんが、よろしいですか？', function(){
+          setDisplayMode(m);
+        }, { noText: 'キャンセル' });
+      } else {
+        setDisplayMode(m);
+      }
+    });
+  });
+  syncDisplaySeg();
+  document.getElementById('gapRange').addEventListener('input', function(){
+    gapFrac = parseFloat(this.value) / 100;
+    document.getElementById('gapOut').textContent = this.value + '%';
+    layoutStrip();
+    clampPan(); applyPan();
+  });
+
+  /* The strip's page boxes, in page order. (#stripStage also
+     holds the shadow and sheet layers as children, so
+     children-based indexing goes through this helper.) */
+  function stripWraps(){
+    return Array.prototype.slice.call(stripStage.querySelectorAll('.strip-page'));
+  }
+  /* The geometry of page `idx`'s box inside the strip, in
+     strip coordinates. All pages share one width (lastPageW)
+     and each keeps its own aspect height. In 横並び the boxes
+     run left to right: x grows by page + gap and y is 0. In
+     縦並び they run top to bottom: x is 0 and y accumulates
+     each preceding page's own height + gap (heights differ
+     per page, so there is no single stride). Every piece of
+     strip geometry — sheet placement, shadow boxes, the
+     viewed-page tracking, centring — goes through this, so
+     the axis lives in exactly one place. */
+  function stripPageGeom(idx){
+    var pg = pages[idx];
+    var nw = (pg && pg._natW) || 1240, nh = (pg && pg._natH) || 1560;
+    var h = lastPageW * nh / nw;
+    if(displayMode === 'vstrip'){
+      var y = 0;
+      for(var j = 0; j < idx; j++){
+        var q = pages[j];
+        var qw = (q && q._natW) || 1240, qh = (q && q._natH) || 1560;
+        y += lastPageW * qh / qw + lastGapPx;
+      }
+      return { x: 0, y: y, w: lastPageW, h: h };
+    }
+    return { x: idx * (lastPageW + lastGapPx), y: 0, w: lastPageW, h: h };
+  }
+  /* Place one strip sheet element in the sheet layer. Sheet
+     data is % of its own page, but the layer spans the whole
+     strip, so the element is positioned in px: its page's
+     offset inside the strip plus the % position within the
+     page. Called when the sheet is rendered, on every drag /
+     resize move, and from layoutStrip (zoom / gap / aspect
+     changes) so the sheets stay glued to their pages. */
+  function stripSheetPlace(el, pg, s){
+    var idx = pages.indexOf(pg);
+    if(idx < 0) return;
+    var g = stripPageGeom(idx);
+    el.style.left = (g.x + s.x / 100 * g.w) + 'px';
+    el.style.top = (g.y + s.y / 100 * g.h) + 'px';
+    el.style.width = (s.w / 100 * g.w) + 'px';
+    el.style.height = (s.h / 100 * g.h) + 'px';
+  }
+  /* Re-place every sheet in the layer from its page data (the
+     elements remember their page and sheet object). */
+  function repositionStripSheets(){
+    var els = stripSheetLayer.children;
+    for(var i = 0; i < els.length; i++){
+      if(els[i]._pg && els[i]._sheet) stripSheetPlace(els[i], els[i]._pg, els[i]._sheet);
+    }
+  }
+  /* Size every page box from the zoom and the gap, and size the
+     strip itself to fit them all. Page heights follow each
+     page's own aspect (pg._natW / _natH, cached when the page is
+     built — for PDF pages once getPage has answered). In 横並び
+     the strip is as tall as its tallest page and as wide as all
+     pages plus the gaps; in 縦並び it is one page wide and as
+     tall as all pages plus the gaps. */
+  function layoutStrip(){
+    if(!isStripMode()) return;
+    var pageW = zoom / 100 * scroll.clientWidth;
+    var gapPx = Math.round(gapFrac * pageW);
+    lastPageW = pageW; lastGapPx = gapPx;
+    stripStage.style.gap = gapPx + 'px';
+    var vertical = displayMode === 'vstrip';
+    var maxH = 0, endY = 0;
+    var kids = stripWraps();
+    for(var i = 0; i < kids.length; i++){
+      var g = stripPageGeom(i);
+      kids[i].style.width = pageW + 'px';
+      kids[i].style.height = g.h + 'px';
+      if(g.h > maxH) maxH = g.h;
+      endY = g.y + g.h;
+      /* the page's shadow box in the underlayer follows the
+         same geometry, so the shadow hugs the page exactly
+         like the box-shadow it replaced */
+      var sh = stripShadowLayer.children[i];
+      if(sh){
+        sh.style.left = g.x + 'px';
+        sh.style.top = g.y + 'px';
+        sh.style.width = pageW + 'px';
+        sh.style.height = g.h + 'px';
+      }
+    }
+    if(vertical){
+      stripStage.style.width = pageW + 'px';
+      stripStage.style.height = endY + 'px';
+    } else {
+      stripStage.style.width = (pages.length * pageW + Math.max(0, pages.length - 1) * gapPx) + 'px';
+      stripStage.style.height = maxH + 'px';
+    }
+    repositionStripSheets();
+  }
+  /* Pan the strip so the current page sits centred in the
+     viewport (used when entering the mode and by the pager).
+     In 横並び the page is centred along x and the whole strip
+     (one page tall) along y; in 縦並び the page is centred
+     along y and the strip (one page wide) along x. */
+  function centerStripView(){
+    if(!isStripMode()) return;
+    layoutStrip();
+    if(displayMode === 'vstrip'){
+      var g = stripPageGeom(Math.max(0, Math.min(currentPageIdx, pages.length - 1)));
+      panX = (scroll.clientWidth - lastPageW) / 2;
+      panY = (scroll.clientHeight - g.h) / 2 - g.y;
+    } else {
+      panX = (scroll.clientWidth - lastPageW) / 2 - currentPageIdx * (lastPageW + lastGapPx);
+      panY = (scroll.clientHeight - stripStage.offsetHeight) / 2;
+    }
+    clampPan(); applyPan();
+  }
+  /* Rebuild the whole strip (the page list changed: files
+     loaded, a page deleted / reordered, the sample restored). */
+  function refreshStripFull(center){
+    if(!isStripMode()) return;
+    buildStrip();
+    if(center) centerStripView();
+    else { clampPan(); applyPan(); }
+  }
+  /* Re-render only the overlays of the existing page boxes (the
+     page data changed under them: undo, clear-all, drawer edits).
+     Falls back to a full rebuild if the boxes no longer match
+     the page list. */
+  function refreshStripOverlays(){
+    if(!isStripMode()) return;
+    pruneInitialSheetsForStrip();
+    var wraps = stripWraps();
+    if(wraps.length !== pages.length){ buildStrip(); return; }
+    for(var i = 0; i < pages.length; i++){
+      var wrap = wraps[i];
+      renderStripGreens(wrap, pages[i]);
+      paintStripPens(pages[i], wrap);
+      renderStripSheets(wrap, pages[i]);
+      renderStripMarks(wrap, pages[i]);
+    }
+  }
+  function refreshStripSheetsOnly(){
+    if(!isStripMode()) return;
+    var wraps = stripWraps();
+    for(var i = 0; i < pages.length && i < wraps.length; i++){
+      renderStripSheets(wraps[i], pages[i]);
+    }
+  }
+
+  /* ----- 横並びの初期シート: only page 1 keeps its default -----
+     Every page is created with one default sheet (60% × 30%
+     at 20%, 35% — see makeDefaultSheet), so in single mode a
+     fresh page is never sheetless. In 横並び every page is
+     visible at once, and a row of identical untouched default
+     sheets — one per page, none of them placed by the user —
+     is just clutter: the user asked for the red sheet to show
+     only on page 1 in the initial state, and not on the other
+     pages. So building the strip drops a page's default sheet
+     when ALL of these hold: the page is not the first page,
+     it still has exactly that one sheet, the sheet still
+     carries its initial-sheet flag (`def`, see
+     makeDefaultSheet), and it is still exactly at the default
+     geometry (never moved or resized). A sheet the user
+     moved, resized or added themselves always stays (grabbing
+     a sheet clears the flag, added sheets never carry it,
+     and a page holding 2+ sheets is left alone).
+     The shared-sheets mode （ページごとにシート位置を保存 OFF)
+     is exempt: there the one shared sheet is meant to show
+     on every page. Dropping is permanent for the session, so
+     switching back to ページ切り替え shows those pages
+     sheetless too — a sheet can still be added to them any
+     time via 「シートを追加」 or the long-press menu. */
+  function pruneInitialSheetsForStrip(){
+    if(typeof sheetPerPage !== 'undefined' && !sheetPerPage) return;
+    var changedCurrent = false;
+    pages.forEach(function(pg, idx){
+      if(idx === 0) return;
+      if(!pg.sheets || pg.sheets.length !== 1) return;
+      var s = pg.sheets[0];
+      /* only a sheet still flagged as the page's untouched
+         initial sheet (see makeDefaultSheet) may be pruned —
+         the geometry check alone also matched sheets the user
+         added themselves at the default size and spot, which
+         then vanished the moment the strip refreshed */
+      if(s.def !== true) return;
+      if(s.x === 20 && s.y === 35 && s.w === 60 && s.h === 30){
+        pg.sheets = [];
+        pg.selectedSheetId = null;
+        if(idx === currentPageIdx) changedCurrent = true;
+      }
+    });
+    /* the global `sheets` pointed at the current page's old
+       array: re-point it at the emptied one so the single-page
+       stage (restored when the user switches back) and the
+       drawer controls agree with the page data */
+    if(changedCurrent){
+      var cp = currentPage();
+      if(cp){ sheets = cp.sheets; selectedId = null; }
+    }
+  }
+
+  function buildStrip(){
+    pruneInitialSheetsForStrip();
+    var token = ++stripBuildToken;
+    /* clear the page boxes and the sheet layer, keeping the
+       layer element itself (it is the strip's last child, so
+       the sheets it holds paint above every page) */
+    var olds = stripWraps();
+    for(var i = 0; i < olds.length; i++) olds[i].remove();
+    stripSheetLayer.innerHTML = '';
+    stripShadowLayer.innerHTML = '';
+    stripGreenDrag = null; stripPenDrag = null; stripEraserStroke = null;
+    stripTapDown = null; stripLastTap = null;
+    pages.forEach(function(pg){
+      stripStage.insertBefore(buildStripPage(pg, token), stripSheetLayer);
+      /* one shadow box per page in the shadow layer, in page
+         order; layoutStrip gives it its page's geometry */
+      var sh = document.createElement('div');
+      sh.className = 'strip-shadow';
+      stripShadowLayer.appendChild(sh);
+    });
+    layoutStrip();
+  }
+  function buildStripPage(pg, token){
+    var wrap = document.createElement('div');
+    wrap.className = 'strip-page';
+    if(pg.kind === 'sample'){
+      pg._natW = 1240; pg._natH = 1560;
+      var c = document.createElement('canvas');
+      c.className = 'strip-doc';
+      c.width = 1240; c.height = 1560;
+      paintSample(c.getContext('2d'), 1240, 1560, pg.sampleVariant || 1);
+      wrap.appendChild(c);
+    } else if(pg.kind === 'image'){
+      pg._natW = pg.w; pg._natH = pg.h;
+      var im = document.createElement('img');
+      im.className = 'strip-doc';
+      im.src = pg.url;
+      im.alt = '';
+      wrap.appendChild(im);
+    } else if(pg.kind === 'pdf'){
+      var pc = document.createElement('canvas');
+      pc.className = 'strip-doc';
+      wrap.appendChild(pc);
+      renderStripPdfPage(pg, pc, wrap, token);
+    }
+    var pen = document.createElement('canvas');
+    pen.className = 'pen-canvas';
+    pen.setAttribute('aria-hidden', 'true');
+    wrap.appendChild(pen);
+    paintStripPens(pg, wrap);
+    renderStripGreens(wrap, pg);
+    renderStripSheets(wrap, pg);
+    renderStripMarks(wrap, pg);
+    return wrap;
+  }
+  function renderStripPdfPage(pg, canvas, wrap, token){
+    if(!pg.pdfDoc) return;
+    pg.pdfDoc.getPage(pg.pageNum).then(function(page){
+      if(token !== stripBuildToken) return;
+      var vp1 = page.getViewport({ scale: 1 });
+      var vp = page.getViewport({ scale: 1200 / vp1.width });
+      canvas.width = vp.width; canvas.height = vp.height;
+      pg._natW = vp.width; pg._natH = vp.height;
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, vp.width, vp.height);
+      /* the real aspect is known now: fix the box size and the
+         pen canvas before the (slower) render itself lands */
+      layoutStrip();
+      paintStripPens(pg, wrap);
+      return page.render({ canvasContext: ctx, viewport: vp }).promise;
+    }).then(function(){
+      if(token !== stripBuildToken) return;
+      layoutStrip();
+    }).catch(function(){});
+  }
+
+  /* ----- strip overlays: per-page mirrors of the single-page
+     renderers, writing into that page's own box ----- */
+  function paintStripPens(pg, wrap){
+    var pen = wrap.querySelector('.pen-canvas');
+    if(!pen) return;
+    var w = pg._natW || 0, h = pg._natH || 0;
+    if(!w || !h) return; // natural size not known yet (PDF still loading)
+    if(pen.width !== w || pen.height !== h){ pen.width = w; pen.height = h; }
+    var ctx = pen.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+    (pg.pens || []).forEach(function(st){ paintPenStroke(ctx, w, h, st); });
+    if(stripPenDrag && stripPenDrag.pg === pg) paintPenStroke(ctx, w, h, stripPenDrag);
+  }
+  function renderStripGreens(wrap, pg){
+    var olds = wrap.querySelectorAll('.green-rect:not(.preview)');
+    for(var i = 0; i < olds.length; i++) olds[i].remove();
+    // keep the rects underneath the sheets, like the single view
+    var firstSheet = wrap.querySelector('.sheet');
+    (pg.greens || []).forEach(function(g){
+      var el = document.createElement('div');
+      el.className = 'green-rect';
+      el.dataset.id = g.id;
+      el.style.left = g.x + '%'; el.style.top = g.y + '%';
+      el.style.width = g.w + '%'; el.style.height = g.h + '%';
+      if(firstSheet) wrap.insertBefore(el, firstSheet);
+      else wrap.appendChild(el);
+    });
+  }
+  function renderStripMarks(wrap, pg){
+    var olds = wrap.querySelectorAll('.mark');
+    for(var i = 0; i < olds.length; i++) olds[i].remove();
+    var px = markSizePx();
+    (pg.marks || []).forEach(function(m){
+      var el = document.createElement('div');
+      el.className = 'mark';
+      el.dataset.id = m.id;
+      el.style.left = m.x + '%'; el.style.top = m.y + '%';
+      el.style.width = px + 'px'; el.style.height = px + 'px';
+      el.style.borderWidth = Math.max(2, px * 0.26) + 'px';
+      wrap.appendChild(el);
+    });
+  }
+  function stripSheetsOf(pg){
+    if(!sheetPerPage && sharedSheets) return sharedSheets;
+    if(!pg.sheets) pg.sheets = [];
+    return pg.sheets;
+  }
+  function renderStripSheets(wrap, pg){
+    /* the sheets render into the strip-wide sheet layer (see
+       #stripSheetLayer), not into the page's own box, so a
+       sheet always paints above every page — even when it is
+       dragged over a neighbouring page. Only this page's
+       elements (tagged with its index) are rebuilt here. The
+       wrap is still passed in: the drag / resize handlers use
+       its rect as their geometry frame. */
+    var idx = pages.indexOf(pg);
+    var olds = stripSheetLayer.querySelectorAll('.sheet[data-page="' + idx + '"]');
+    for(var i = 0; i < olds.length; i++) olds[i].remove();
+    var arr = stripSheetsOf(pg);
+    var selId = (!sheetPerPage && sharedSelectedId != null) ? sharedSelectedId : pg.selectedSheetId;
+    arr.forEach(function(s){
+      var el = document.createElement('div');
+      el.className = 'sheet' + (s.id === selId ? ' selected' : '');
+      el.dataset.id = s.id;
+      el.dataset.page = idx;
+      el._pg = pg; el._sheet = s;
+      el.innerHTML = '<span class="film" style="background:' + filmColor() + '"></span><span class="grip"></span>' +
+        sheetHandlesHTML();
+      stripSheetLayer.appendChild(el);
+      stripSheetPlace(el, pg, s);
+      attachStripSheetEvents(el, s, pg, wrap);
+    });
+  }
+  /* Selecting a sheet in the strip also makes its page the
+     current page (pager, header, size sliders follow), without
+     re-rendering the hidden single-page stage — renderCurrentPage
+     restores everything from the page data when the user
+     switches back. */
+  function selectStripSheet(el, s, pg){
+    var idx = pages.indexOf(pg);
+    if(idx >= 0 && idx !== currentPageIdx){
+      currentPageIdx = idx;
+      syncCurrentKind();
+      updatePager();
+      updateDocHeader();
+    }
+    sheets = stripSheetsOf(pg);
+    selectedId = s.id;
+    /* grabbed by the user: no longer an untouched initial
+       sheet, so it must survive the strip's initial-sheet
+       pruning wherever it ends up (see makeDefaultSheet) */
+    s.def = false;
+    pg.selectedSheetId = s.id;
+    if(!sheetPerPage) sharedSelectedId = s.id;
+    var els = stripStage.querySelectorAll('.sheet');
+    for(var i = 0; i < els.length; i++) els[i].classList.toggle('selected', els[i] === el);
+    syncSizeControls();
+  }
+  /* Sheet drag / resize inside a strip page: the same gestures
+     as attachSheetEvents, with the page box as the geometry
+     frame instead of the stage. In shared-sheets mode a finished
+     drag re-syncs the other pages' boxes (they show the same
+     shared sheets). */
+  function attachStripSheetEvents(el, s, pg, wrap){
+    el.addEventListener('pointerdown', function(ev){
+      if(anyOverlayOpen()) return;
+      if(ev.target.classList.contains('handle')) return;
+      ev.preventDefault();
+      selectStripSheet(el, s, pg);
+      var rect = wrap.getBoundingClientRect();
+      var startX = ev.clientX, startY = ev.clientY;
+      var ox = s.x, oy = s.y;
+      function move(e){
+        if(pinchActive || anyOverlayOpen()) return;
+        var dx = (e.clientX - startX) / rect.width * 100;
+        var dy = (e.clientY - startY) / rect.height * 100;
+        var loX = -(s.w - 12), hiX = 100 - 12;
+        var loY = -(s.h - 12), hiY = 100 - 12;
+        var vr = scroll.getBoundingClientRect();
+        var visL = (vr.left - rect.left) / rect.width * 100;
+        var visR = (vr.right - rect.left) / rect.width * 100;
+        var visT = (vr.top - rect.top) / rect.height * 100;
+        var visB = (vr.bottom - rect.top) / rect.height * 100;
+        loX = Math.min(loX, visL - (s.w - 12));
+        hiX = Math.max(hiX, visR - 12);
+        loY = Math.min(loY, visT - (s.h - 12));
+        hiY = Math.max(hiY, visB - 12);
+        if(loX > hiX) loX = hiX;
+        if(loY > hiY) loY = hiY;
+        s.x = Math.min(hiX, Math.max(loX, ox + dx));
+        s.y = Math.min(hiY, Math.max(loY, oy + dy));
+        stripSheetPlace(el, pg, s);
+      }
+      function up(){
+        unregisterDragCancel(up);
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        if(!sheetPerPage) refreshStripSheetsOnly();
+      }
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+      registerDragCancel(up);
+    });
+    var handles = el.querySelectorAll('.handle');
+    handles.forEach(function(h){
+      h.addEventListener('pointerdown', function(ev){
+        if(anyOverlayOpen()) return;
+        if(focusMode && h.dataset.dir !== 'nw' && h.dataset.dir !== 'ne') return;
+        ev.preventDefault(); ev.stopPropagation();
+        selectStripSheet(el, s, pg);
+        var dir = h.dataset.dir;
+        var rect = wrap.getBoundingClientRect();
+        var startX = ev.clientX, startY = ev.clientY;
+        var ox = s.x, oy = s.y, ow = s.w, oh = s.h;
+        function move(e){
+          if(pinchActive || anyOverlayOpen()) return;
+          var dx = (e.clientX - startX) / rect.width * 100;
+          var dy = (e.clientY - startY) / rect.height * 100;
+          if(dir === 'w' || dir === 'nw'){
+            var nw2 = Math.min(150, Math.max(10, ow - dx));
+            s.x = ox + (ow - nw2); s.w = nw2;
+          }
+          if(dir === 'e' || dir === 'ne'){
+            /* left-handed mode: right-edge handles — the left
+               edge stays put, the origin never moves */
+            s.w = Math.min(150, Math.max(10, ow + dx));
+          }
+          if(dir === 'n' || dir === 'nw' || dir === 'ne'){
+            var nh2 = Math.min(150, Math.max(6, oh - dy));
+            s.y = oy + (oh - nh2); s.h = nh2;
+          }
+          stripSheetPlace(el, pg, s);
+          syncSizeControls();
+        }
+        function up(){
+          unregisterDragCancel(up);
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
+          if(!sheetPerPage) refreshStripSheetsOnly();
+        }
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+        registerDragCancel(up);
+      });
+    });
+  }
+
+  /* ----- strip geometry helpers ----- */
+  function stripWrapFromEvent(ev){
+    var t = ev.target;
+    if(t && t.closest){
+      var w = t.closest('.strip-page');
+      if(w) return w;
+      /* sheets live in the sheet layer, not inside a page box:
+         resolve the page a touched sheet belongs to from the
+         page index tagged on the element */
+      var sh = t.closest('.sheet');
+      if(sh && sh.dataset.page !== undefined && sh.dataset.page !== ''){
+        return stripWraps()[Number(sh.dataset.page)] || null;
+      }
+    }
+    return null;
+  }
+  function stripPageOfWrap(wrap){
+    var idx = Array.prototype.indexOf.call(stripWraps(), wrap);
+    return idx >= 0 ? (pages[idx] || null) : null;
+  }
+  function stripLocalPoint(wrap, cx, cy){
+    var r = wrap.getBoundingClientRect();
+    return {
+      rect: r,
+      x: Math.min(100, Math.max(0, (cx - r.left) / r.width * 100)),
+      y: Math.min(100, Math.max(0, (cy - r.top) / r.height * 100)),
+      inside: cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom
+    };
+  }
+  function stripFindMark(pg, rect, cx, cy){
+    var best = -1, bestD = Math.max(26, markSizePx() * 0.9);
+    (pg.marks || []).forEach(function(m, i){
+      var mx = rect.left + m.x / 100 * rect.width;
+      var my = rect.top + m.y / 100 * rect.height;
+      var ddx = cx - mx, ddy = cy - my;
+      var d = Math.sqrt(ddx * ddx + ddy * ddy);
+      if(d < bestD){ bestD = d; best = i; }
+    });
+    return best;
+  }
+  function stripFindPen(pg, rect, cx, cy){
+    var arr = pg.pens || [];
+    for(var i = arr.length - 1; i >= 0; i--){
+      var st = arr[i];
+      if(!st.pts || !st.pts.length) continue;
+      var reach = Math.max(16, st.w * rect.width / 2 + 10);
+      var hit = false;
+      if(st.pts.length === 1){
+        var dx0 = cx - (rect.left + st.pts[0][0] / 100 * rect.width);
+        var dy0 = cy - (rect.top + st.pts[0][1] / 100 * rect.height);
+        hit = (dx0 * dx0 + dy0 * dy0) <= reach * reach;
+      } else {
+        for(var j = 1; j < st.pts.length && !hit; j++){
+          var ax = rect.left + st.pts[j - 1][0] / 100 * rect.width;
+          var ay = rect.top + st.pts[j - 1][1] / 100 * rect.height;
+          var bx = rect.left + st.pts[j][0] / 100 * rect.width;
+          var by = rect.top + st.pts[j][1] / 100 * rect.height;
+          var abx = bx - ax, aby = by - ay;
+          var len2 = abx * abx + aby * aby;
+          var t = len2 ? ((cx - ax) * abx + (cy - ay) * aby) / len2 : 0;
+          t = Math.max(0, Math.min(1, t));
+          var px = ax + abx * t - cx, py = ay + aby * t - cy;
+          if(px * px + py * py <= reach * reach) hit = true;
+        }
+      }
+      if(hit) return i;
+    }
+    return -1;
+  }
+
+  /* ----- strip double-tap: same mode rules as handleDoubleTap,
+     applied to the page under the finger ----- */
+  function handleStripDoubleTap(pg, wrap, cx, cy){
+    if(mode === 'pen' || mode === 'eraser') return;
+    var rect = wrap.getBoundingClientRect();
+    var fx = (cx - rect.left) / rect.width * 100;
+    var fy = (cy - rect.top) / rect.height * 100;
+    if(mode === 'green'){
+      var arr = pg.greens || [];
+      for(var i = arr.length - 1; i >= 0; i--){
+        var g = arr[i];
+        if(fx >= g.x && fx <= g.x + g.w && fy >= g.y && fy <= g.y + g.h){
+          pushUndo();
+          arr.splice(i, 1);
+          renderStripGreens(wrap, pg);
+          toast('緑マーカーを消しました。');
+          return;
+        }
+      }
+      return;
+    }
+    var idx = stripFindMark(pg, rect, cx, cy);
+    if(idx >= 0){
+      pushUndo();
+      pg.marks.splice(idx, 1);
+      renderStripMarks(wrap, pg);
+      return;
+    }
+    if(fx < 0 || fx > 100 || fy < 0 || fy > 100) return;
+    pushUndo();
+    if(!pg.marks) pg.marks = [];
+    pg.marks.push({ id: nextMarkId++, x: fx, y: fy });
+    renderStripMarks(wrap, pg);
+  }
+  stripStage.addEventListener('pointerdown', function(ev){
+    stripTapDown = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: Date.now() };
+  });
+  stripStage.addEventListener('pointerup', function(ev){
+    if(!stripTapDown || ev.pointerId !== stripTapDown.id) return;
+    var down = stripTapDown; stripTapDown = null;
+    var wrap = stripWrapFromEvent(ev);
+    var pg = wrap ? stripPageOfWrap(wrap) : null;
+    if(!wrap || !pg){ stripLastTap = null; return; }
+    var ddx = ev.clientX - down.x, ddy = ev.clientY - down.y;
+    if(ddx * ddx + ddy * ddy > 144 || Date.now() - down.t > 400){ stripLastTap = null; return; }
+    if(typeof pointers !== 'undefined' && pointers.size > 1){ stripLastTap = null; return; }
+    var now = Date.now();
+    if(stripLastTap && stripLastTap.pg === pg){
+      var tdx = ev.clientX - stripLastTap.x, tdy = ev.clientY - stripLastTap.y;
+      if(now - stripLastTap.t <= 350 && tdx * tdx + tdy * tdy <= 2304){
+        stripLastTap = null;
+        handleStripDoubleTap(pg, wrap, ev.clientX, ev.clientY);
+        return;
+      }
+    }
+    stripLastTap = { pg: pg, x: ev.clientX, y: ev.clientY, t: now };
+  });
+
+  /* ----- strip green marker drawing ----- */
+  function cancelStripGreenDrag(){
+    if(stripGreenDrag && stripGreenDrag.el) stripGreenDrag.el.remove();
+    stripGreenDrag = null;
+  }
+  function stripGreenRect(drag, cx, cy){
+    var p = stripLocalPoint(drag.wrap, cx, cy);
+    return {
+      x: Math.min(drag.sx, p.x), y: Math.min(drag.sy, p.y),
+      w: Math.abs(p.x - drag.sx), h: Math.abs(p.y - drag.sy)
+    };
+  }
+  function paintStripGreenPreview(drag, rect){
+    drag.el.style.left = rect.x + '%';
+    drag.el.style.top = rect.y + '%';
+    drag.el.style.width = rect.w + '%';
+    drag.el.style.height = rect.h + '%';
+  }
+  stripStage.addEventListener('pointerdown', function(ev){
+    if(overlayOpen || !isStripMode()) return;
+    if(mode !== 'green' || stripGreenDrag) return;
+    if(ev.pointerType === 'mouse' && ev.button !== 0) return;
+    var wrap = stripWrapFromEvent(ev);
+    if(!wrap) return;
+    var pg = stripPageOfWrap(wrap);
+    if(!pg) return;
+    var p = stripLocalPoint(wrap, ev.clientX, ev.clientY);
+    if(!p.inside) return;
+    var el = document.createElement('div');
+    el.className = 'green-rect preview';
+    el.style.background = 'rgba(0,66,26,' + (greenOpacity / 100 * 0.76).toFixed(3) + ')';
+    wrap.appendChild(el);
+    stripGreenDrag = { id: ev.pointerId, pg: pg, wrap: wrap, sx: p.x, sy: p.y, el: el };
+    paintStripGreenPreview(stripGreenDrag, { x: p.x, y: p.y, w: 0, h: 0 });
+  });
+  window.addEventListener('pointermove', function(ev){
+    if(!stripGreenDrag || ev.pointerId !== stripGreenDrag.id) return;
+    if(typeof pointers !== 'undefined' && pointers.size > 1){ cancelStripGreenDrag(); return; }
+    paintStripGreenPreview(stripGreenDrag, stripGreenRect(stripGreenDrag, ev.clientX, ev.clientY));
+  });
+  window.addEventListener('pointerup', function(ev){
+    if(!stripGreenDrag || ev.pointerId !== stripGreenDrag.id) return;
+    var drag = stripGreenDrag;
+    var rect = stripGreenRect(drag, ev.clientX, ev.clientY);
+    stripGreenDrag = null;
+    drag.el.remove();
+    var sr = drag.wrap.getBoundingClientRect();
+    if(rect.w / 100 * sr.width < 14 || rect.h / 100 * sr.height < 10) return;
+    pushUndo();
+    if(!drag.pg.greens) drag.pg.greens = [];
+    drag.pg.greens.push({ id: nextGreenId++, x: rect.x, y: rect.y, w: rect.w, h: rect.h });
+    renderStripGreens(drag.wrap, drag.pg);
+  });
+  window.addEventListener('pointercancel', function(ev){
+    if(stripGreenDrag && ev.pointerId === stripGreenDrag.id) cancelStripGreenDrag();
+  });
+
+  /* ----- strip pen drawing -----
+     The same three Apple Pencil fixes as the single-page pen
+     (see the pen drawing section): coalesced samples are all
+     walked, live painting is per-segment, and the lift point
+     is appended on pointerup. */
+  function cancelStripPenDrag(){
+    if(!stripPenDrag) return;
+    var pg = stripPenDrag.pg, wrap = stripPenDrag.wrap;
+    stripPenDrag = null;
+    paintStripPens(pg, wrap);
+  }
+  function paintLiveStripPenSegment(drag, a, b){
+    var pen = drag.wrap.querySelector('.pen-canvas');
+    if(!pen || !pen.width || !pen.height) return;
+    paintPenSegment(pen.getContext('2d'), pen.width, pen.height, drag.w, a, b);
+  }
+  stripStage.addEventListener('pointerdown', function(ev){
+    if(overlayOpen || !isStripMode()) return;
+    if(mode !== 'pen' || stripPenDrag) return;
+    if(ev.pointerType === 'mouse' && ev.button !== 0) return;
+    var wrap = stripWrapFromEvent(ev);
+    if(!wrap) return;
+    var pg = stripPageOfWrap(wrap);
+    if(!pg) return;
+    var p = stripLocalPoint(wrap, ev.clientX, ev.clientY);
+    if(!p.inside) return;
+    stripPenDrag = { id: ev.pointerId, pg: pg, wrap: wrap, w: penWidthFraction(), pts: [[p.x, p.y]] };
+    paintStripPens(pg, wrap);
+  });
+  window.addEventListener('pointermove', function(ev){
+    if(!stripPenDrag || ev.pointerId !== stripPenDrag.id) return;
+    if(typeof pointers !== 'undefined' && pointers.size > 1){ cancelStripPenDrag(); return; }
+    var drag = stripPenDrag;
+    // every sample folded into this event, as in single-page mode
+    var samples = penSamples(ev);
+    for(var i = 0; i < samples.length; i++){
+      var p = stripLocalPoint(drag.wrap, samples[i].clientX, samples[i].clientY);
+      var last = drag.pts[drag.pts.length - 1];
+      var dx = (p.x - last[0]) / 100 * p.rect.width;
+      var dy = (p.y - last[1]) / 100 * p.rect.height;
+      if(dx * dx + dy * dy < 9) continue;
+      var pt = [p.x, p.y];
+      drag.pts.push(pt);
+      paintLiveStripPenSegment(drag, last, pt);
+    }
+  });
+  window.addEventListener('pointerup', function(ev){
+    if(!stripPenDrag || ev.pointerId !== stripPenDrag.id) return;
+    var drag = stripPenDrag;
+    stripPenDrag = null;
+    // the lift point too, so the stroke reaches where the pen
+    // left the page (same sampling step as the move handler)
+    if(drag.pts.length){
+      var p = stripLocalPoint(drag.wrap, ev.clientX, ev.clientY);
+      var last = drag.pts[drag.pts.length - 1];
+      var dx = (p.x - last[0]) / 100 * p.rect.width;
+      var dy = (p.y - last[1]) / 100 * p.rect.height;
+      if(dx * dx + dy * dy >= 9) drag.pts.push([p.x, p.y]);
+    }
+    pushUndo();
+    if(!drag.pg.pens) drag.pg.pens = [];
+    drag.pg.pens.push({ id: nextPenId++, w: drag.w, pts: drag.pts });
+    paintStripPens(drag.pg, drag.wrap);
+  });
+  window.addEventListener('pointercancel', function(ev){
+    if(stripPenDrag && ev.pointerId === stripPenDrag.id) cancelStripPenDrag();
+  });
+
+  /* ----- strip eraser (tap & なぞり drag) ----- */
+  function pushStripEraserUndo(){
+    if(stripEraserStroke && stripEraserStroke.undoPushed) return;
+    pushUndo();
+    if(stripEraserStroke) stripEraserStroke.undoPushed = true;
+  }
+  function stripEraseAt(pg, wrap, cx, cy){
+    var rect = wrap.getBoundingClientRect();
+    var idx = stripFindMark(pg, rect, cx, cy);
+    if(idx >= 0){
+      pushStripEraserUndo();
+      pg.marks.splice(idx, 1);
+      renderStripMarks(wrap, pg);
+      toast('印を消しました。');
+      return true;
+    }
+    var pIdx = stripFindPen(pg, rect, cx, cy);
+    if(pIdx >= 0){
+      pushStripEraserUndo();
+      pg.pens.splice(pIdx, 1);
+      paintStripPens(pg, wrap);
+      toast('ペンの線を消しました。');
+      return true;
+    }
+    var fx = (cx - rect.left) / rect.width * 100;
+    var fy = (cy - rect.top) / rect.height * 100;
+    var arr = pg.greens || [];
+    for(var i = arr.length - 1; i >= 0; i--){
+      var g = arr[i];
+      if(fx >= g.x && fx <= g.x + g.w && fy >= g.y && fy <= g.y + g.h){
+        pushStripEraserUndo();
+        arr.splice(i, 1);
+        renderStripGreens(wrap, pg);
+        toast('緑マーカーを消しました。');
+        return true;
+      }
+    }
+    return false;
+  }
+  stripStage.addEventListener('pointerdown', function(ev){
+    if(overlayOpen || !isStripMode()) return;
+    if(mode !== 'eraser') return;
+    if(stripEraserStroke){ stripEraserStroke = null; return; }
+    if(ev.pointerType === 'mouse' && ev.button !== 0) return;
+    var wrap = stripWrapFromEvent(ev);
+    if(!wrap) return;
+    var pg = stripPageOfWrap(wrap);
+    if(!pg) return;
+    stripEraserStroke = { id: ev.pointerId, pg: pg, wrap: wrap, lx: ev.clientX, ly: ev.clientY, undoPushed: false };
+    stripEraseAt(pg, wrap, ev.clientX, ev.clientY);
+  });
+  window.addEventListener('pointermove', function(ev){
+    if(!stripEraserStroke || ev.pointerId !== stripEraserStroke.id) return;
+    if(typeof pointers !== 'undefined' && pointers.size > 1){ stripEraserStroke = null; return; }
+    var sdx = ev.clientX - stripEraserStroke.lx, sdy = ev.clientY - stripEraserStroke.ly;
+    var dist = Math.sqrt(sdx * sdx + sdy * sdy);
+    var steps = Math.max(1, Math.ceil(dist / 10));
+    for(var i = 1; i <= steps; i++){
+      stripEraseAt(stripEraserStroke.pg, stripEraserStroke.wrap,
+        stripEraserStroke.lx + sdx * i / steps, stripEraserStroke.ly + sdy * i / steps);
+    }
+    stripEraserStroke.lx = ev.clientX; stripEraserStroke.ly = ev.clientY;
+  });
+  window.addEventListener('pointerup', function(ev){
+    if(stripEraserStroke && ev.pointerId === stripEraserStroke.id) stripEraserStroke = null;
+  });
+  window.addEventListener('pointercancel', function(){ stripEraserStroke = null; });
+
+  /* ---------- long-press radial menu （シートの追加・削除） ----------
+     Holding one finger (or the mouse) still on the document —
+     anywhere EXCEPT on a sheet — for 0.3 seconds opens a round
+     menu centred on the pressed point, Pinterest-style: an
+     orbit ring, an 「追加」 button above the point and a
+     「削除」 button below it (each swings to a nearby angle
+     when its preferred spot would fall off the screen), and a
+     small × in the centre. While the finger is still down it
+     can be swiped onto a button — the button under the finger
+     grows — and releasing chooses it. If the finger lifts
+     without choosing, the menu stays open and its buttons act
+     as plain taps; a tap on the empty backdrop, the centre ×,
+     a swipe back to the centre, or Escape closes it.
+     The menu only arms in normal mode (mode === 'none'): in
+     the green marker / pen / eraser modes a held finger is a
+     drawing or erasing gesture, and while a sheet is being
+     dragged the press started on the sheet, which is excluded
+     here by the .sheet check. A press that moves more than
+     ~14px is a pan, not a hold, and a second finger (a pinch)
+     cancels the hold — in both cases nothing else changes.
+     When the menu does open, the pan
+     that the held finger may have started is cancelled and
+     the view restored to where the press began, so the page
+     never creeps under the menu. 「追加」 puts the new sheet
+     at the pressed point (on the pressed page in 横並び）,
+     and 「削除」 deletes the selected sheet of the pressed
+     page; both go through the same undo snapshots as the
+     settings drawer's add / delete buttons. */
+  var LP_HOLD_MS = 300;
+  var RM_RADIUS = 86;
+  var radialMenu = document.getElementById('radialMenu');
+  var rmOrbit = document.getElementById('rmOrbit');
+  var rmAddBtn = document.getElementById('rmAdd');
+  var rmDelBtn = document.getElementById('rmDel');
+  var rmDelOthersBtn = document.getElementById('rmDelOthers');
+  var rmCloseBtn = document.getElementById('rmClose');
+  var lpPress = null; // {id, x, y, panX, panY, pageIdx, timer} while a hold is being timed
+  var rmState = null; // {x, y, pageIdx, fingerId, hot, btnPos, suppressUntil} while the menu is open
+
+  /* The page a press at (cx, cy) belongs to: in 横並び the
+     page box under the finger (a sheet under the finger never
+     reaches this — sheet presses are excluded before), or the
+     nearest page when the press lands in a gap; in single mode
+     simply the current page. */
+  function lpPageIdxAt(ev, cx, cy){
+    if(!isStripMode()) return currentPageIdx;
+    var wrap = stripWrapFromEvent(ev);
+    if(wrap){
+      var idx = Array.prototype.indexOf.call(stripWraps(), wrap);
+      if(idx >= 0) return idx;
+    }
+    var wraps = stripWraps();
+    var best = currentPageIdx, bestD = Infinity;
+    for(var i = 0; i < wraps.length; i++){
+      var r = wraps[i].getBoundingClientRect();
+      var mx = r.left + r.width / 2, my = r.top + r.height / 2;
+      var d = (cx - mx) * (cx - mx) + (cy - my) * (cy - my);
+      if(d < bestD){ bestD = d; best = i; }
+    }
+    return best;
+  }
+  function cancelLongPress(){
+    if(lpPress){ clearTimeout(lpPress.timer); lpPress = null; }
+  }
+  scroll.addEventListener('pointerdown', function(ev){
+    if(anyOverlayOpen()) return; // menu open: document is inert
+    if(rmState) return; // the radial menu is up: it owns the screen
+    if(mode !== 'none') return; // draw / erase modes: a hold is their gesture
+    if(ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if(ev.target && ev.target.closest && ev.target.closest('.sheet')) return; // on a sheet: a drag, not a hold
+    if(lpPress){ cancelLongPress(); return; } // a second press never starts a hold
+    var press = {
+      id: ev.pointerId, x: ev.clientX, y: ev.clientY,
+      panX: panX, panY: panY,
+      pageIdx: lpPageIdxAt(ev, ev.clientX, ev.clientY),
+      timer: null
+    };
+    press.timer = setTimeout(function(){
+      if(lpPress !== press) return;
+      lpPress = null;
+      /* stand every in-flight gesture down (this also clears
+         the pointer map, so the still-held finger can no
+         longer pan), then put the view back where the press
+         began — the ≤14px the finger may have drifted should
+         not leave the page shifted under the menu */
+      cancelStageGestures();
+      panX = press.panX; panY = press.panY;
+      applyPan();
+      openRadialMenu(press.x, press.y, press.pageIdx, press.id);
+    }, LP_HOLD_MS);
+    lpPress = press;
+  });
+  /* a second finger landing anywhere cancels the hold (it is
+     the start of a pinch, not a menu press) */
+  window.addEventListener('pointerdown', function(ev){
+    if(lpPress && ev.pointerId !== lpPress.id) cancelLongPress();
+  }, true);
+  window.addEventListener('pointermove', function(ev){
+    if(lpPress && ev.pointerId === lpPress.id){
+      var mdx = ev.clientX - lpPress.x, mdy = ev.clientY - lpPress.y;
+      if(mdx * mdx + mdy * mdy > 196) cancelLongPress(); // moved: a pan, not a hold
+    }
+    if(rmState && rmState.fingerId === ev.pointerId) updateRmHot(ev.clientX, ev.clientY);
+  });
+  window.addEventListener('pointerup', function(ev){
+    if(lpPress && ev.pointerId === lpPress.id) cancelLongPress();
+    if(rmState && rmState.fingerId === ev.pointerId){
+      rmState.fingerId = null;
+      var hot = rmState.hot;
+      rmState.hot = null;
+      paintRmHot();
+      if(hot){
+        /* the click this release may still fire on a button
+           must not choose a second time */
+        rmState.suppressUntil = Date.now() + 600;
+        executeRmAction(hot);
+      }
+      /* no button under the finger: the menu stays open and
+         its buttons work as ordinary taps from here */
+    }
+  });
+  window.addEventListener('pointercancel', function(ev){
+    if(lpPress && ev.pointerId === lpPress.id) cancelLongPress();
+    if(rmState && rmState.fingerId === ev.pointerId){
+      rmState.fingerId = null;
+      rmState.hot = null;
+      paintRmHot();
+    }
+  });
+
+  /* ----- radial menu open / close / choose ----- */
+  function rmPointFor(angleDeg, cx, cy){
+    var rad = angleDeg * Math.PI / 180;
+    return { x: cx + RM_RADIUS * Math.cos(rad), y: cy + RM_RADIUS * Math.sin(rad) };
+  }
+  /* The first angle near the preferred one whose button centre
+     (with margin for the button itself) stays on screen, so a
+     press near an edge still gets both buttons within reach.
+     `taken` lists points already claimed by other buttons: a
+     candidate landing within 76px of one of them is skipped,
+     so the buttons never pile onto the same spot. */
+  function rmAngleFitting(preferred, cx, cy, taken){
+    var steps = [0, 45, -45, 90, -90, 135, -135, 180];
+    for(var i = 0; i < steps.length; i++){
+      var p = rmPointFor(preferred + steps[i], cx, cy);
+      if(p.x >= 42 && p.x <= window.innerWidth - 42 && p.y >= 42 && p.y <= window.innerHeight - 42){
+        var clash = false;
+        if(taken){
+          for(var j = 0; j < taken.length; j++){
+            var tx = p.x - taken[j].x, ty = p.y - taken[j].y;
+            if(tx * tx + ty * ty < 76 * 76){ clash = true; break; }
+          }
+        }
+        if(!clash) return preferred + steps[i];
+      }
+    }
+    return preferred;
+  }
+  /* True in the layouts where every page is laid out together
+     and visible at once — the strip layouts （横並び 'strip'
+     and 縦並び 'vstrip') — as opposed to ページ切り替え
+     ('single'), where one page shows at a time. The
+     「選択中以外を全て削除」 item is offered only in these
+     layouts: it deletes sheets across ALL pages, which is
+     only safe to offer while the user can actually see every
+     page it would touch. The check is written as "not single"
+     on purpose, so both strip orientations get the item with
+     no further change here. */
+  function rmIsMultiPageMode(){
+    return displayMode !== 'single';
+  }
+  /* How many sheets the 「選択中以外を全て削除」 action would
+     act on in total: in shared-sheets mode the one shared
+     array (it is what every page shows), otherwise the sum
+     over every page's own array. */
+  function rmTotalSheetCount(){
+    if(!sheetPerPage && sharedSheets) return sharedSheets.length;
+    var n = 0;
+    pages.forEach(function(pg){ n += (pg.sheets ? pg.sheets.length : 0); });
+    return n;
+  }
+  /* The item has something to do only when a sheet is selected
+     (that is the one that stays) and at least one OTHER sheet
+     exists somewhere for it to delete. */
+  function rmDelOthersAvailable(pageIdx){
+    return !!rmContextSelected(pageIdx) && rmTotalSheetCount() > 1;
+  }
+  /* In 横並び a sheet is not confined to its own page: the
+     strip's sheets live in one layer over every page, and a
+     sheet can be dragged so it sits on a neighbouring page.
+     Such a sheet LOOKS like that page's sheet, but it still
+     belongs to its owner page's list — and the pressed page's
+     own list may be empty (pages past the first start with no
+     sheet at all in 横並び, see pruneInitialSheetsForStrip).
+     When the menu opens on a page with no sheet of its own,
+     the sheet visibly lying over that page is therefore the
+     one 削除 must act on; without this fallback the button
+     rendered disabled over exactly the sheet the user placed
+     there and wanted gone. Returns {pg, sheet} of the topmost
+     foreign sheet overlapping the pressed page's box, or null
+     when no sheet lies over it. */
+  function rmStripSheetOverPage(pageIdx){
+    if(!isStripMode()) return null;
+    var own = pages[pageIdx];
+    var wrap = stripWraps()[pageIdx];
+    if(!own || !wrap) return null;
+    var wr = wrap.getBoundingClientRect();
+    var els = stripSheetLayer.children;
+    var found = null;
+    for(var i = 0; i < els.length; i++){
+      var el = els[i];
+      if(!el._pg || !el._sheet || el._pg === own) continue;
+      var r = el.getBoundingClientRect();
+      if(r.right > wr.left && r.left < wr.right && r.bottom > wr.top && r.top < wr.bottom){
+        found = { pg: el._pg, sheet: el._sheet }; // later elements paint on top: keep the last match
+      }
+    }
+    return found;
+  }
+  /* The sheet array + selection of the page the menu acts on,
+     honouring the shared-sheets mode exactly like the rest of
+     the app. In single mode that is just the live globals. */
+  function rmContextSheets(pageIdx){
+    var pg = pages[pageIdx] || currentPage();
+    if(!sheetPerPage && sharedSheets) return { arr: sharedSheets, selId: sharedSelectedId, pg: pg };
+    if(isStripMode() && pg){
+      var own = stripSheetsOf(pg);
+      if(own.length) return { arr: own, selId: pg.selectedSheetId, pg: pg };
+      /* the pressed page has no sheet of its own: if a sheet
+         from another page is lying over it (see
+         rmStripSheetOverPage), that sheet is the menu's
+         context, so 削除 stays usable on the sheet the user
+         is actually looking at */
+      var over = rmStripSheetOverPage(pageIdx);
+      if(over) return { arr: stripSheetsOf(over.pg), selId: over.sheet.id, pg: over.pg };
+      return { arr: own, selId: pg.selectedSheetId, pg: pg };
+    }
+    return { arr: sheets, selId: selectedId, pg: pg };
+  }
+  function rmContextSelected(pageIdx){
+    var c = rmContextSheets(pageIdx);
+    for(var i = 0; i < c.arr.length; i++) if(c.arr[i].id === c.selId) return c.arr[i];
+    return c.arr[0] || null; // same fallback as getSelected()
+  }
+  function openRadialMenu(x, y, pageIdx, fingerId){
+    rmState = {
+      x: x, y: y, pageIdx: pageIdx,
+      fingerId: (fingerId != null ? fingerId : null),
+      hot: null, btnPos: {}, suppressUntil: 0
+    };
+    /* 「選択中以外を全て削除」 joins the menu only in the
+       multi-page layouts （横並び・縦並び — see
+       rmIsMultiPageMode); in ページ切り替え it stays hidden
+       and gets no spot on the ring */
+    var showDelOthers = rmIsMultiPageMode();
+    var addPos = rmPointFor(rmAngleFitting(-90, x, y), x, y);
+    var delPos = rmPointFor(rmAngleFitting(90, x, y, [addPos]), x, y);
+    var delOthersPos = showDelOthers
+      ? rmPointFor(rmAngleFitting(0, x, y, [addPos, delPos]), x, y)
+      : null;
+    rmState.btnPos.add = addPos;
+    rmState.btnPos.del = delPos;
+    if(delOthersPos) rmState.btnPos.delOthers = delOthersPos;
+    rmOrbit.style.left = x + 'px';
+    rmOrbit.style.top = y + 'px';
+    rmOrbit.style.width = (RM_RADIUS * 2) + 'px';
+    rmOrbit.style.height = (RM_RADIUS * 2) + 'px';
+    rmCloseBtn.style.left = x + 'px';
+    rmCloseBtn.style.top = y + 'px';
+    rmDelOthersBtn.style.display = showDelOthers ? '' : 'none';
+    var btnCfgs = [[rmAddBtn, addPos, 0], [rmDelBtn, delPos, 60]];
+    if(showDelOthers) btnCfgs.push([rmDelOthersBtn, delOthersPos, 120]);
+    btnCfgs.forEach(function(cfg){
+      var btn = cfg[0], pos = cfg[1];
+      btn.style.left = pos.x + 'px';
+      btn.style.top = pos.y + 'px';
+      /* the spring-out starts folded into the pressed point:
+         --dx / --dy carry the button from its spot back to the
+         centre for the closed-state transform (see the CSS) */
+      btn.style.setProperty('--dx', (x - pos.x) + 'px');
+      btn.style.setProperty('--dy', (y - pos.y) + 'px');
+      btn.style.transitionDelay = cfg[2] + 'ms';
+    });
+    /* 削除 has nothing to act on when the pressed page has no
+       (selected) sheet: it renders dimmed and only explains
+       itself when chosen */
+    rmDelBtn.classList.toggle('disabled', !rmContextSelected(pageIdx));
+    rmDelBtn.setAttribute('aria-disabled', String(!rmContextSelected(pageIdx)));
+    /* 「選択中以外を全て削除」 likewise dims when there is no
+       selected sheet to keep, or no other sheet to delete */
+    rmDelOthersBtn.classList.toggle('disabled', !rmDelOthersAvailable(pageIdx));
+    rmDelOthersBtn.setAttribute('aria-disabled', String(!rmDelOthersAvailable(pageIdx)));
+    radialMenu.hidden = false;
+    void radialMenu.offsetWidth; // let the folded state paint before springing out
+    radialMenu.classList.add('open');
+    if(navigator.vibrate){ try{ navigator.vibrate(12); }catch(e){} }
+  }
+  function closeRadialMenu(){
+    if(!rmState && radialMenu.hidden) return;
+    rmState = null;
+    radialMenu.classList.remove('open');
+    radialMenu.hidden = true;
+  }
+  /* Which menu target a held finger is over: the centre ×
+     within its own radius (a swipe back to the middle cancels),
+     else a button within a generous finger-sized reach. A
+     disabled 削除 never highlights. */
+  function updateRmHot(cx, cy){
+    if(!rmState) return;
+    var hot = null;
+    var cdx = cx - rmState.x, cdy = cy - rmState.y;
+    if(cdx * cdx + cdy * cdy <= 34 * 34){
+      hot = 'close';
+    } else {
+      var names = ['add', 'del', 'delOthers'];
+      for(var i = 0; i < names.length; i++){
+        if(names[i] === 'del' && rmDelBtn.classList.contains('disabled')) continue;
+        if(names[i] === 'delOthers' && rmDelOthersBtn.classList.contains('disabled')) continue;
+        var p = rmState.btnPos[names[i]];
+        if(!p) continue;
+        var bx = cx - p.x, by = cy - p.y;
+        if(bx * bx + by * by <= 50 * 50){ hot = names[i]; break; }
+      }
+    }
+    if(hot !== rmState.hot){ rmState.hot = hot; paintRmHot(); }
+  }
+  function paintRmHot(){
+    var hot = rmState ? rmState.hot : null;
+    rmAddBtn.classList.toggle('hot', hot === 'add');
+    rmDelBtn.classList.toggle('hot', hot === 'del');
+    rmDelOthersBtn.classList.toggle('hot', hot === 'delOthers');
+    rmCloseBtn.classList.toggle('hot', hot === 'close');
+  }
+  function executeRmAction(action){
+    if(!rmState) return;
+    var x = rmState.x, y = rmState.y, pageIdx = rmState.pageIdx;
+    if(action === 'close'){ closeRadialMenu(); return; }
+    if(action === 'add'){
+      closeRadialMenu();
+      var s = addSheetAtClientPoint(x, y, 70, 26, pageIdx);
+      if(s) toast('シートを追加しました。ドラッグで場所を合わせてください。');
+      return;
+    }
+    if(action === 'del'){
+      if(!rmContextSelected(pageIdx)){
+        toast('削除できるシートがありません。');
+        closeRadialMenu();
+        return;
+      }
+      closeRadialMenu();
+      deleteRmContextSheet(pageIdx);
+    }
+    if(action === 'delOthers'){
+      if(!rmDelOthersAvailable(pageIdx)){
+        toast('選択中のシート以外に、削除できるシートがありません。');
+        closeRadialMenu();
+        return;
+      }
+      closeRadialMenu();
+      deleteAllSheetsExceptSelected(pageIdx);
+    }
+  }
+  /* Tap-mode selection: the buttons are real buttons, so once
+     the opening finger has lifted they can simply be tapped.
+     A click that belongs to a swipe-release (already executed
+     on pointerup) is swallowed via suppressUntil. */
+  rmAddBtn.addEventListener('click', function(){
+    if(rmState && Date.now() < rmState.suppressUntil) return;
+    executeRmAction('add');
+  });
+  rmDelBtn.addEventListener('click', function(){
+    if(rmState && Date.now() < rmState.suppressUntil) return;
+    executeRmAction('del');
+  });
+  rmDelOthersBtn.addEventListener('click', function(){
+    if(rmState && Date.now() < rmState.suppressUntil) return;
+    executeRmAction('delOthers');
+  });
+  rmCloseBtn.addEventListener('click', function(){
+    if(rmState && Date.now() < rmState.suppressUntil) return;
+    executeRmAction('close');
+  });
+  /* a press on the menu's empty area (the backdrop itself or
+     the orbit ring) closes it */
+  radialMenu.addEventListener('pointerdown', function(ev){
+    if(ev.target === radialMenu || ev.target === rmOrbit) closeRadialMenu();
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape' && rmState) closeRadialMenu();
+  });
+
+  /* ----- the menu's two sheet actions ----- */
+  /* Where a sheet of size (w, h) goes so that it is centred on
+     the client point (cx, cy): the pressed page's % coordinates
+     around that point — the point-based twin of
+     viewCenterSheetPos, with the same licence to land outside
+     0–100 when the point sits past a page edge or in a gap. */
+  function sheetPosAtClient(cx, cy, w, h, pageIdx){
+    if(isStripMode()){
+      var wrap = stripWraps()[pageIdx];
+      if(wrap){
+        var r = wrap.getBoundingClientRect();
+        if(r.width && r.height){
+          return {
+            x: (cx - r.left) / r.width * 100 - w / 2,
+            y: (cy - r.top) / r.height * 100 - h / 2,
+            pageIdx: pageIdx
+          };
+        }
+      }
+    }
+    var sr = stage.getBoundingClientRect();
+    if(!sr.width || !sr.height) return { x: 50 - w / 2, y: 50 - h / 2, pageIdx: currentPageIdx };
+    return {
+      x: (cx - sr.left) / sr.width * 100 - w / 2,
+      y: (cy - sr.top) / sr.height * 100 - h / 2,
+      pageIdx: currentPageIdx
+    };
+  }
+  /* Add a sheet centred on the pressed point, on the pressed
+     page, recording the undo snapshot here (the twin of
+     addSheetInViewCenter for an arbitrary point). Returns the
+     new sheet, or null at the 6-sheet limit (addSheet toasts). */
+  function addSheetAtClientPoint(cx, cy, w, h, pageIdx){
+    var pos = sheetPosAtClient(cx, cy, w, h, pageIdx);
+    if(isStripMode() && pages[pos.pageIdx]){
+      var pg = pages[pos.pageIdx];
+      if(pos.pageIdx !== currentPageIdx){
+        currentPageIdx = pos.pageIdx;
+        syncCurrentKind();
+        updatePager();
+        updateDocHeader();
+      }
+      if(pg.marks) marks = pg.marks;
+      if(pg.greens) greens = pg.greens;
+      if(pg.pens) pens = pg.pens;
+      sheets = stripSheetsOf(pg);
+      selectedId = (pg.selectedSheetId != null ? pg.selectedSheetId : null);
+    }
+    if(sheets.length >= 6) return addSheet(pos.x, pos.y, w, h); // toasts the limit, returns null
+    pushUndo();
+    var s = addSheet(pos.x, pos.y, w, h);
+    if(s && isStripMode()) refreshStripOverlays();
+    return s;
+  }
+  /* Delete the selected sheet of the menu's page, mirroring
+     the settings drawer's 削除 button: one undo snapshot, the
+     filtered array handed back to its owner (the shared array,
+     or that page only), and the next sheet becoming selected. */
+  function deleteRmContextSheet(pageIdx){
+    var c = rmContextSheets(pageIdx);
+    var s = rmContextSelected(pageIdx);
+    if(!s) return false;
+    pushUndo();
+    var arr = c.arr.filter(function(v){ return v.id !== s.id; });
+    var newSel = arr.length ? arr[arr.length - 1].id : null;
+    if(!sheetPerPage && sharedSheets){
+      sharedSheets = arr; sharedSelectedId = newSel;
+      sheets = arr; selectedId = newSel;
+      renderSheets();
+    } else if(c.pg){
+      c.pg.sheets = arr; c.pg.selectedSheetId = newSel;
+      if(c.pg === currentPage()){
+        sheets = arr; selectedId = newSel;
+        renderSheets();
+      }
+    }
+    syncSizeControls();
+    refreshStripOverlays();
+    toast('シートを削除しました。');
+    return true;
+  }
+  /* 「選択中以外を全て削除」: keep exactly the sheet the menu's
+     削除 would act on (the pressed page's selected sheet, or
+     the foreign sheet lying over the pressed page — see
+     rmContextSheets) and delete every other sheet on every
+     page. One undo snapshot is taken before anything changes,
+     and because the snapshot covers every page's sheet set
+     (see snapshotState), 「元に戻す」 brings all the deleted
+     sheets back in one step. In shared-sheets mode there is
+     only the one shared array, so it is trimmed to the kept
+     sheet and every page follows at once. The kept sheet
+     stays selected on its owner page; every other page is
+     left with no sheets and no selection. */
+  function deleteAllSheetsExceptSelected(pageIdx){
+    var c = rmContextSheets(pageIdx);
+    var keep = rmContextSelected(pageIdx);
+    if(!keep) return false;
+    pushUndo();
+    if(!sheetPerPage && sharedSheets){
+      sharedSheets = [keep];
+      sharedSelectedId = keep.id;
+      sheets = sharedSheets;
+      selectedId = keep.id;
+    } else {
+      pages.forEach(function(pg){
+        if(pg === c.pg){
+          pg.sheets = (pg.sheets || []).filter(function(v){ return v.id === keep.id; });
+          pg.selectedSheetId = keep.id;
+        } else {
+          pg.sheets = [];
+          pg.selectedSheetId = null;
+        }
+      });
+      /* the globals mirror the current page: re-point them at
+         its (possibly emptied, possibly trimmed) array so the
+         single-page stage and the drawer controls agree */
+      var cur = currentPage();
+      if(cur){
+        sheets = cur.sheets || [];
+        selectedId = (cur.selectedSheetId != null ? cur.selectedSheetId : null);
+      }
+    }
+    renderSheets();
+    syncSizeControls();
+    refreshStripOverlays();
+    toast('選択中のシート以外をすべて削除しました。');
+    return true;
+  }
 
   /* ---------- init ---------- */
   applyTheme();
