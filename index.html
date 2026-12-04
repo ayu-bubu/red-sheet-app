@@ -1,0 +1,3729 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<script>
+  /* Set the initial theme before first paint so a device in dark
+     mode never flashes the light palette. The default theme mode
+     is 「システムの設定に合わせる」, so data-theme starts from the
+     system media query; the main script takes over from there
+     (the moon button and the settings picker can pin it to
+     light / dark afterwards). */
+  document.documentElement.setAttribute('data-theme',
+    (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+</script>
+<link rel="icon" href="data:," />
+<title>赤シートアプリ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700;800&display=swap" rel="stylesheet" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  :root{
+    color-scheme:light;
+    --bg:#f7f7f9;
+    /* green marker opacity, driven live by the settings slider
+       (「緑マーカーの不透明度」); default matches the long-standing
+       84% look */
+    --green-alpha:.84;
+    /* floating button opacity, driven live by the settings slider
+       (「ボタンの不透明度」); default .7 (70%), 1 = fully opaque,
+       lower values let the document show through the buttons'
+       background only — icons and labels stay solid so they
+       remain readable. Implemented with color-mix alpha on
+       the background, which the compositor handles on the GPU:
+       no extra DOM, no repaint of the document, negligible cost. */
+    --btn-alpha:.7;
+    /* warm-filter strength 0..1, driven live by the settings
+       slider (「紙の温かみフィルター」 in the テーマ card);
+       default .2. Consumed by the stage-wide filter in dark
+       mode only — see the filter rule on #stage below */
+    --warm:.2;
+    --panel:#ffffff;
+    --panel-2:#ececf0;
+    --ink:#26232a;
+    --ink-2:#6d6875;
+    --line:#ddd9e2;
+    --red:#e60012;
+    --red-dark:#b8000e;
+    --red-soft:#fdecec;
+    --green:#0b7a43;
+    --green-soft:#e6f4ec;
+    --mark:#0066ff;
+    /* the mark's centre is filled solid white (--mark-fill), so
+       the red sheet never shows through the middle of the ring;
+       only the ring colour (--mark) is driven by the hue slider
+       in settings (「印の色」), defaulting to the long-standing
+       blue */
+    --mark-fill:#ffffff;
+    /* stage backdrop: a very light gray, about as pale as the
+       Muse chat background, so the white document still reads
+       as a sheet of paper floating on it */
+    --stage-bg:#efeff2;
+    /* dots of the notebook-style dot grid drawn over the stage
+       backdrop (see .stage-scroll): only slightly darker than
+       the backdrop itself — kept small and faint so the grid
+       is barely-there texture and never competes with the
+       document */
+    --stage-dot:#dbdbe2;
+    --shadow:0 10px 30px rgba(30,20,40,.14);
+    --fab-shadow:0 4px 16px rgba(20,10,30,.28);
+    --radius:14px;
+  }
+  /* dark palette: applied when the theme logic (see the theme
+     section in the script) puts data-theme="dark" on <html> —
+     either because the user picked ダーク, or because they picked
+     システムの設定に合わせる (the default) and the device itself
+     is in dark mode. Only the UI chrome colours change here:
+     --mark / --mark-fill (the 印 colour) and the sheet / marker
+     colours are deliberately NOT overridden, so stamps and
+     markers look exactly the same in both themes. */
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --bg:#17161a;
+    --panel:#232228;
+    --panel-2:#2d2c34;
+    --ink:#f2f0f5;
+    --ink-2:#a49fad;
+    --line:#3a3842;
+    --red:#ff3b47;
+    --red-dark:#ff6b74;
+    --red-soft:#3d2226;
+    --green:#4cc38a;
+    --green-soft:#1e3329;
+    /* stage backdrop in dark mode: properly dark, close to the
+       app background, so the white document floats on near-black
+       like the rest of the theme — it used to stay a mid gray,
+       which read as a pale patch behind the PDF */
+    --stage-bg:#232228;
+    /* dot grid in dark mode: only slightly lighter than the
+       backdrop, the mirror image of the light palette's faint
+       dots — subtle texture, not a pattern that draws the eye */
+    --stage-dot:#32313b;
+    --shadow:0 10px 30px rgba(0,0,0,.5);
+    --fab-shadow:0 4px 16px rgba(0,0,0,.6);
+  }
+  /* ---------- smooth theme switching ----------
+     When the effective theme actually flips, applyTheme (in the
+     script) puts .theme-anim on <html> for the length of the
+     cross-fade. While the class is on, every element eases its
+     colour-bearing properties between the two palettes, iPhone-
+     style, instead of snapping. Only colour properties are
+     transitioned — never transform / opacity / layout — so the
+     drawer's slide, the page-row FLIP and other motions keep
+     their own timing; the !important is what lets this temporary
+     rule win over those elements' own transition declarations
+     for the 0.3 seconds the class is present. Elements whose
+     colours are NOT palette-driven (the white document, the red
+     sheet film, marks and green markers) interpolate between
+     identical values, so they stay perfectly still. The class
+     is removed again when the fade ends (see applyTheme), so
+     nothing keeps a permanent transition it did not ask for. */
+  html.theme-anim,
+  html.theme-anim *,
+  html.theme-anim *::before,
+  html.theme-anim *::after{
+    transition:
+      background-color .3s ease,
+      color .3s ease,
+      border-color .3s ease,
+      box-shadow .3s ease,
+      outline-color .3s ease !important;
+  }
+  @media (prefers-reduced-motion: reduce){
+    html.theme-anim,
+    html.theme-anim *,
+    html.theme-anim *::before,
+    html.theme-anim *::after{transition:none !important}
+  }
+  /* motion-critical elements keep their own movement timing
+     during the fade: the blanket rule above would otherwise
+     replace their transform / opacity transitions for the
+     0.3 seconds the class is on (the drawer is usually open
+     when the theme is flipped, and it must still slide shut
+     smoothly if it is closed right after). Each rule below
+     re-states that element's own motion alongside the colour
+     easing; they win over the blanket rule by specificity. */
+  html.theme-anim .drawer{transition:transform .28s ease, background-color .3s ease, box-shadow .3s ease !important}
+  html.theme-anim .backdrop{transition:opacity .25s ease, background-color .3s ease !important}
+  html.theme-anim .toast{transition:opacity .25s ease, transform .25s ease, background-color .3s ease, color .3s ease !important}
+  html.theme-anim .export-result-backdrop,
+  html.theme-anim .confirm-backdrop{transition:transform .3s ease, background-color .3s ease !important}
+  html.theme-anim .doc-chip,
+  html.theme-anim .mode-ctl,
+  html.theme-anim .top-ctl,
+  html.theme-anim .peek-fab{transition:opacity .3s ease, transform .3s ease, visibility 0s linear 0s, background-color .3s ease, color .3s ease, box-shadow .3s ease !important}
+  html.theme-anim .tgl::after{transition:left .15s ease, background-color .3s ease, box-shadow .3s ease !important}
+  html.theme-anim .page-item.flip-anim{transition:transform .34s cubic-bezier(.22,.9,.3,1), background-color .3s ease, border-color .3s ease !important}
+  /* the stage-wide filter eases in / out with the rest of
+     the palette when the theme flips, instead of snapping
+     on with the dark appearance */
+  html.theme-anim #stage{transition:filter .3s ease !important}
+  *{
+    box-sizing:border-box;
+    /* touching the screen repeatedly must never turn into a text
+       selection or a long-press callout covering the whole page */
+    -webkit-user-select:none;user-select:none;
+    -webkit-touch-callout:none;
+  }
+  html,body{margin:0;padding:0;height:100%}
+  body{
+    font-family:"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans",system-ui,sans-serif;
+    background:var(--bg); color:var(--ink);
+    -webkit-tap-highlight-color:transparent;
+    overflow:hidden;
+  }
+  button,[role="button"],select,input:not([type="checkbox"],[type="radio"]){min-height:2.25rem}
+  button{font-family:inherit;cursor:pointer}
+
+  /* ---------- full-screen stage ---------- */
+  .app{height:100vh;height:100dvh;display:flex;flex-direction:column}
+  .stage-scroll{
+    flex:1;min-height:0;background-color:var(--stage-bg);
+    /* notebook-style dot grid over the plain backdrop colour:
+       tiny dots on a 24px grid, like dotted notebook paper —
+       kept deliberately small and faint (see --stage-dot) so
+       the grid stays a whisper of texture behind the paper.
+       Turned off from settings （背景にドットを表示）, which
+       puts .no-dots on <body> and leaves the backdrop plain */
+    background-image:radial-gradient(circle, var(--stage-dot) 1px, transparent 1.3px);
+    background-size:24px 24px;
+    position:relative;overflow:hidden;touch-action:none;
+    overscroll-behavior:none;
+  }
+  body.no-dots .stage-scroll{background-image:none}
+  .stage-scroll.dragover{outline:3px dashed var(--red);outline-offset:-8px}
+  #stage{
+    /* The document is positioned by hand (left/top in px, see the pan /
+       pinch code): the point grabbed between the two fingers stays
+       glued under them while zooming, drawing-app style. Native
+       scrolling could not do that — its offsets clamp at the edges and
+       a centred small document cannot be shifted at all, so pinching
+       near an edge drifted instead of zooming into that spot. */
+    position:absolute;left:0;top:0;background:#fff;isolation:isolate;
+    box-shadow:0 4px 22px rgba(0,0,0,.28);border-radius:3px;overflow:visible;
+    width:100%;
+  }
+  /* overflow is visible so a sheet can be pulled out past the document
+     edge; the document itself keeps the stage's rounded corners */
+  #stage canvas,#stage img.docimg{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none;border-radius:3px}
+  #stage.hidden-doc canvas,#stage.hidden-doc img.docimg{visibility:hidden}
+  /* warm + dark filter: a Night-Shift-style grade laid over
+     the WHOLE stage — document, green markers, marks and the
+     red sheet together — in dark mode only, where the paper's
+     white otherwise glares against the near-black backdrop.
+     The filter sits on #stage itself, so it grades the fully
+     composited picture, exactly like looking at the page
+     through a tinted veil: the sheet film's multiply blend
+     against the document happens FIRST, in the original
+     colours, and only the blended result is graded. That
+     keeps the hiding exactly as strong as it is unfiltered —
+     red print under the sheet stays hidden to the same
+     degree — because nothing about the colours the blend
+     sees has changed. (The earlier version filtered the
+     document surface alone, which shifted the red print's
+     own colour before the sheet ever blended with it.)
+     The slider (--warm, 0..1) drives all three terms
+     together. The warmth is the long-standing gentle grade:
+     sepia warms every colour, black print included, and
+     saturate is pulled down a touch so the cast stays a
+     muted beige rather than a saturated yellow. On top of
+     that warmth, brightness now carries the main effect:
+     raising the slider dims the whole picture — paper,
+     print and sheet alike — which is what actually rests
+     the eyes. Exports are unaffected (they read the canvas
+     bitmap, not the stage's CSS filter). 0% = identity
+     filter, i.e. off. */
+  :root[data-theme="dark"] #stage{
+    filter:
+      brightness(calc(1 - var(--warm) * .4))
+      sepia(calc(var(--warm) * .34))
+      saturate(calc(1 - var(--warm) * .18));
+  }
+
+  .sheet{
+    /* no z-index / transform here: the wrapper must NOT become a stacking
+       context, or the film's multiply blend would be trapped inside it
+       and could not blend with the document underneath */
+    position:absolute;border-radius:7px;cursor:grab;touch-action:none;
+    box-shadow:0 0 0 1.5px rgba(150,0,10,.55), 0 2px 8px rgba(120,0,0,.18);
+  }
+  .sheet .film{
+    position:absolute;inset:0;border-radius:7px;pointer-events:none;
+    background:#ff0a0a;mix-blend-mode:multiply;
+  }
+  .sheet:active{cursor:grabbing}
+  .sheet.selected{box-shadow:0 0 0 2.5px rgba(120,0,8,.95), 0 2px 8px rgba(120,0,0,.25)}
+  .sheet .grip{
+    position:absolute;left:50%;top:8px;transform:translateX(-50%);
+    width:44px;height:6px;border-radius:99px;background:rgba(120,0,0,.35);pointer-events:none;
+  }
+  .sheet .handle{
+    position:absolute;width:32px;height:32px;touch-action:none;z-index:2;
+    display:none;align-items:center;justify-content:center;
+  }
+  .sheet.selected .handle{display:flex}
+  .sheet .handle::after{
+    content:"";width:16px;height:16px;border-radius:50%;
+    /* red fill to match the sheet itself, with the darker red ring
+       keeping the knob readable against the red film it sits on */
+    background:#e60012;border:2.5px solid rgba(150,0,10,.9);
+    box-shadow:0 1px 4px rgba(0,0,0,.3);
+  }
+  /* side / top edge handles: thin, long rounded rectangles
+     elongated along the edge they sit on —
+     the corner handle (.nw) stays a circle */
+  .sheet .handle.w::after{width:8px;height:36px;border-radius:4px;border-width:2px}
+  .sheet .handle.n::after{width:36px;height:8px;border-radius:4px;border-width:2px}
+  /* the round corner knob is a touch smaller than before */
+  .sheet .handle.nw::after{width:13px;height:13px}
+  /* resize handles live on the left, top-left corner and top edge:
+     the bottom-right is where the sheet gets grabbed to move it, so
+     it stays clear of handles. Each hit area is centred on the sheet
+     edge itself (half in, half out) so the visible knob straddles
+     the border line instead of sitting inside the sheet. */
+  .handle.nw{left:-16px;top:-16px;cursor:nwse-resize}
+  .handle.w{left:-16px;top:50%;transform:translateY(-50%);cursor:ew-resize;width:32px;height:48px}
+  .handle.n{top:-16px;left:50%;transform:translateX(-50%);cursor:ns-resize;width:48px;height:32px}
+  /* focus (i) mode: sheet resizing is corner-only. The edge
+     handles (left / top) sit where a finger naturally rests or
+     drags to move the sheet, so they were easy to grab by
+     accident; they are hidden while the mode is on and only the
+     corner handle (.nw) stays available. The handle pointerdown
+     handler also refuses edge drags in focus mode as a backstop. */
+  body.focus .sheet .handle.w,
+  body.focus .sheet .handle.n{display:none}
+  body.peek #stage .sheet, body.sheets-off #stage .sheet{display:none}
+
+  /* ---------- floating controls ---------- */
+  .fab{
+    border:0;background:var(--panel);color:var(--ink);
+    background:color-mix(in srgb, var(--panel) calc(var(--btn-alpha) * 100%), transparent);
+    box-shadow:var(--fab-shadow);font-weight:800;line-height:1;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  }
+  .fab:active{transform:scale(.96)}
+  .fab svg{width:20px;height:20px;flex:none}
+
+  .doc-chip{
+    position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;z-index:30;
+    max-width:44vw;background:var(--panel);
+    background:color-mix(in srgb, var(--panel) calc(var(--btn-alpha) * 100%), transparent);
+    border-radius:999px;padding:8px 14px;font-size:12.5px;font-weight:700;
+    box-shadow:var(--fab-shadow);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    pointer-events:none;
+  }
+  /* ---------- green marker mode button (top-left, under the doc chip) ---------- */
+  .mode-ctl{
+    position:fixed;left:10px;top:calc(58px + env(safe-area-inset-top));z-index:30;
+    display:flex;flex-direction:column;gap:8px;
+  }
+  .mode-btn{width:46px;height:46px;border-radius:50%;padding:0}
+  .mode-btn:disabled{opacity:.38;cursor:default}
+  .mode-btn:disabled:active{transform:none}
+  .mode-btn.active{background:var(--red);border-color:var(--red);color:#fff}
+  #greenModeBtn.active{background:var(--green);border-color:var(--green);color:#fff}
+  body.mode-green .stage-scroll{cursor:crosshair}
+  /* while drawing a green marker, sheets must not steal the drag:
+     the marker is drawn over whatever is under the finger, sheet included */
+  body.mode-green #stage .sheet{pointer-events:none}
+
+  /* ---------- object eraser button (under the green marker button) ----------
+     One button cycles four states: off → marks only → green markers
+     only → both → off… The active state is shown three ways so the
+     current target is never a guess: the button fills dark, and one
+     or two small dots appear at its lower-right corner — a blue dot
+     when marks can be erased, a green dot when markers can. */
+  #eraserBtn{position:relative}
+  #eraserBtn.active{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+  #eraserBtn .edots{position:absolute;right:3px;bottom:3px;display:flex;gap:2px;pointer-events:none}
+  #eraserBtn .edot{
+    width:9px;height:9px;border-radius:50%;display:none;
+    border:1.5px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,.35);
+  }
+  #eraserBtn .edot-mark{background:var(--mark)}
+  #eraserBtn .edot-green{background:var(--green)}
+  #eraserBtn[data-state="1"] .edot-mark{display:block}
+  #eraserBtn[data-state="2"] .edot-green{display:block}
+  #eraserBtn[data-state="3"] .edot-mark,
+  #eraserBtn[data-state="3"] .edot-green{display:block}
+  body.mode-eraser .stage-scroll{cursor:crosshair}
+  /* while erasing, sheets must not steal the tap or start a drag:
+     erasing is pure stage geometry, over whatever is under the finger */
+  body.mode-eraser #stage .sheet{pointer-events:none}
+
+  /* marks stamped on the document: plain coloured circles (blue by
+     default; the colour is picked on the hue bar in settings and
+     comes in through --mark / --mark-fill) — a colour that stands
+     out from the red sheet, red/orange answers and green marker on
+     the page, where a red mark would blend in. Positioned in % of
+     the stage like the sheets, so they stay glued to the same spot
+     of the page through pan and zoom. Width/height are set inline
+     from the size slider (100% = 16px, the sheet knob's size).
+     pointer-events:none — double-taps are handled by the stage
+     double-tap detector, which also keeps sheets draggable. */
+  .mark{
+    position:absolute;z-index:5;pointer-events:none;
+    transform:translate(-50%,-50%);
+    /* fallback ring width; renderMarks sets the real one inline,
+       proportional to the mark's size (about 26% of the diameter),
+       so the coloured ring takes up more of the circle and the
+       white centre stays small at every size */
+    border:4px solid var(--mark);border-radius:50%;
+    background:var(--mark-fill);
+    box-shadow:0 0 0 2px #fff, 0 1px 5px rgba(0,0,0,.35);
+  }
+
+  /* green marker rectangles drawn on the document: translucent dark
+     green like a real marker pen, so text under it stays faintly
+     readable on its own but turns near-black under the red sheet
+     (the sheet's multiply film sits above them in stacking order).
+     Positioned in % of the stage like sheets and marks, so they
+     stay glued to the same spot through pan and zoom. */
+  .green-rect{
+    /* no z-index: with plain positioned painting order the rects sit
+       below the sheets (renderGreens inserts them before the first
+       sheet), so the red film's multiply blends over the marker
+       exactly like a real sheet over real marker ink */
+    position:absolute;pointer-events:none;border-radius:2px;
+    /* deep dark green like the sample's marker (0,80,35), taken a
+       shade darker still. The opacity comes from --green-alpha so
+       the settings slider can change it live for every marker at
+       once (default 84%): the colour's darkness does the hiding
+       under the red sheet, while staying just translucent enough
+       that the letters underneath stay readable when the sheet
+       is not over them */
+    background:rgba(0,66,26,var(--green-alpha));
+  }
+  .green-rect.preview{
+    z-index:6;
+    /* background set inline from JS: the same green at ~76% of the
+       chosen opacity, so the drag preview reads lighter than the
+       committed marker, like the old .64 vs .84 pairing */
+  }
+
+  .top-ctl{
+    position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;z-index:30;
+    display:flex;align-items:center;gap:8px;
+  }
+  .zoom-group{
+    display:flex;align-items:center;gap:2px;background:var(--panel);
+    background:color-mix(in srgb, var(--panel) calc(var(--btn-alpha) * 100%), transparent);
+    border-radius:999px;padding:3px;
+    box-shadow:var(--fab-shadow);
+  }
+  .zoom-group button{
+    width:40px;height:40px;border:0;border-radius:50%;background:transparent;
+    color:var(--ink);font-size:19px;font-weight:800;line-height:1;min-height:2.5rem;
+  }
+  .zoom-group button:active{background:var(--panel-2)}
+  .zoom-group .zval{font-size:13.5px;font-weight:800;min-width:46px;text-align:center}
+  .menu-btn{width:46px;height:46px;border-radius:50%;padding:0}
+
+  /* ---------- focus (i) button: directly under the menu button ---------- */
+  .focus-ctl{
+    position:fixed;top:calc(64px + env(safe-area-inset-top));right:10px;z-index:30;
+    display:flex;flex-direction:column;align-items:flex-end;gap:8px;
+  }
+
+  /* ---------- focus (information-reduction) mode ----------
+     Toggled by the "i" button directly under the menu button.
+     While ON, every floating control is hidden except the
+     page switching (bottom-right ‹ ›) and the "i" button itself,
+     so nothing competes with the document while memorising. The
+     hiding is animated: each control drifts a little upward and
+     fades out, then visibility flips off at the end of the fade so
+     it stops receiving taps; turning the mode off runs the same
+     motion in reverse (fade back in while settling down into
+     place). The stage, sheets, marks and markers are untouched,
+     and page turning by flick / keyboard keeps working. The "i"
+     button keeps its normal colour (with everything else gone it
+     is obvious the mode is on), and it slides up into the
+     top-right corner, into the spot the menu button occupied,
+     so it stays in easy reach at the very top. */
+  .doc-chip,.mode-ctl,.top-ctl,.peek-fab{
+    transition:opacity .3s ease, transform .3s ease, visibility 0s linear 0s;
+  }
+  body.focus .doc-chip,
+  body.focus .mode-ctl,
+  body.focus .top-ctl,
+  body.focus .peek-fab{
+    opacity:0;transform:translateY(-14px);pointer-events:none;
+    visibility:hidden;
+    transition:opacity .3s ease, transform .3s ease, visibility 0s linear .3s;
+  }
+  .focus-ctl{transition:top .3s ease}
+  body.focus .focus-ctl{top:calc(10px + env(safe-area-inset-top))}
+  @media (prefers-reduced-motion: reduce){
+    .focus-ctl{transition:none}
+    .doc-chip,.mode-ctl,.top-ctl,.peek-fab{transition:none}
+    body.focus .doc-chip,
+    body.focus .mode-ctl,
+    body.focus .top-ctl,
+    body.focus .peek-fab{transition:none}
+  }
+
+  .peek-fab{
+    position:fixed;left:14px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:30;
+    width:66px;height:66px;border-radius:50%;padding:0;
+    background:var(--ink);color:var(--bg);border-color:var(--ink);
+    background:color-mix(in srgb, var(--ink) calc(var(--btn-alpha) * 100%), transparent);
+    user-select:none;-webkit-user-select:none;touch-action:none;
+  }
+  .peek-fab svg{width:31px;height:31px}
+  /* settings can hide the peek (eye) button entirely
+     (「答え合わせボタン（目のボタン）を表示」 in その他):
+     .hide-peek on <body> removes it from the layout, unlike
+     focus mode's temporary fade */
+  body.hide-peek .peek-fab{display:none}
+  body.peek .peek-fab{background:var(--panel);background:color-mix(in srgb, var(--panel) calc(var(--btn-alpha) * 100%), transparent);color:var(--ink)}
+
+  /* ---------- floating page nav (PDF only) ---------- */
+  .page-nav{
+    position:fixed;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:30;
+    display:none;align-items:center;gap:2px;background:var(--panel);
+    touch-action:none;
+    background:color-mix(in srgb, var(--panel) calc(var(--btn-alpha) * 100%), transparent);
+    border-radius:999px;padding:4px;
+    box-shadow:var(--fab-shadow);
+  }
+  .page-nav.show{display:flex}
+  .page-nav button{
+    width:46px;height:46px;border:0;border-radius:50%;background:transparent;
+    color:var(--ink);font-size:22px;font-weight:800;line-height:1;min-height:2.5rem;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  .page-nav button:active{background:var(--panel-2)}
+  .page-nav button:disabled{opacity:.32}
+  .page-nav .pnum-fab{font-size:13.5px;font-weight:800;min-width:58px;text-align:center;white-space:nowrap}
+  @media (max-width:560px){
+    .page-nav .pnum-fab{min-width:50px}
+  }
+
+  /* ---------- drawer ---------- */
+  .backdrop{
+    position:fixed;inset:0;background:rgba(15,10,20,.45);z-index:40;
+    opacity:0;pointer-events:none;transition:opacity .25s;
+    /* a drag on the dimmed area must stay a drag on the backdrop:
+       without this, some browsers reinterpret it as a scroll /
+       zoom gesture aimed at the document underneath */
+    touch-action:none;
+  }
+  .backdrop.show{opacity:1;pointer-events:auto}
+  .drawer{
+    position:fixed;top:0;right:0;z-index:41;height:100vh;height:100dvh;
+    width:min(350px,88vw);background:var(--bg);
+    transform:translateX(105%);transition:transform .28s ease;
+    overflow-y:auto;box-shadow:-8px 0 30px rgba(0,0,0,.25);
+    padding:calc(12px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));
+    /* iOS Safari zooms the page when the user double-taps ordinary
+       content, and the drawer kept the browser default — a stray
+       second tap while working through the settings (or tapping a
+       control twice in quick succession) blew the whole screen up.
+       manipulation keeps vertical scrolling and taps exactly as
+       they are but takes double-tap zoom (and the tap delay that
+       comes with waiting for one) out of the gesture set. The
+       document's pinch zoom is unaffected: it lives on the stage,
+       which carries its own touch-action:none and its own gesture
+       handling */
+    touch-action:manipulation;
+  }
+  .drawer.open{transform:translateX(0)}
+  .drawer-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .drawer-head h2{font-size:16px;margin:0;font-weight:800;flex:1}
+  .drawer-close{
+    width:40px;height:40px;border-radius:50%;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink);font-size:18px;font-weight:800;line-height:1;
+  }
+  /* theme (moon) button: sits at the top-right of the drawer
+     head, just left of the close button. It only ever switches
+     between light and dark (see the theme section in the
+     script); the icon follows the CURRENT appearance — a moon
+     while light (tap for dark), a sun while dark (tap for
+     light) — swapped purely by CSS on the data-theme attribute */
+  .theme-btn{
+    width:40px;height:40px;border-radius:50%;border:1px solid var(--line);flex:none;
+    background:var(--panel);color:var(--ink);padding:0;position:relative;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  /* both icons are stacked in the button's centre and cross-fade
+     (with a slight turn) as the theme flips, instead of one
+     vanishing and the other popping in */
+  .theme-btn svg{
+    width:20px;height:20px;position:absolute;left:50%;top:50%;
+    transition:opacity .4s ease, transform .4s ease;
+  }
+  .theme-btn .icon-moon{opacity:1;transform:translate(-50%,-50%) rotate(0deg) scale(1)}
+  .theme-btn .icon-sun{opacity:0;transform:translate(-50%,-50%) rotate(120deg) scale(.5)}
+  :root[data-theme="dark"] .theme-btn .icon-moon{opacity:0;transform:translate(-50%,-50%) rotate(-120deg) scale(.5)}
+  :root[data-theme="dark"] .theme-btn .icon-sun{opacity:1;transform:translate(-50%,-50%) rotate(0deg) scale(1)}
+  @media (prefers-reduced-motion: reduce){
+    .theme-btn svg{transition:none}
+  }
+  /* theme picker in settings （その他）: three options in one
+     segmented row — ライト / ダーク / システムの設定に合わせる.
+     The picked one fills red like the other active controls;
+     the system option is wider because its label is long */
+  .seg{display:flex;gap:6px;margin-top:4px}
+  .seg button{
+    flex:1 1 0;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
+    border-radius:10px;padding:8px 4px;font-size:13px;font-weight:700;line-height:1.3;
+  }
+  .seg button[data-theme-opt="system"]{flex:1.8 1 0}
+  .seg button.sel{background:var(--red);border-color:var(--red);color:#fff}
+  .drawer-back{
+    width:40px;height:40px;border-radius:50%;border:1px solid var(--line);flex:none;
+    background:var(--panel);color:var(--ink);font-size:20px;font-weight:800;line-height:1;
+  }
+  .drawer [hidden]{display:none !important}
+  /* ---------- drawer menu list ----------
+     The hamburger menu opens on this list of five entries; each
+     entry swaps the drawer body to its own section (a "view"
+     below) — ページ管理 included, so every entry appears with
+     exactly the same motion. */
+  .menu-list{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+  .menu-item{
+    display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+    background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:13px 14px;font-size:15px;font-weight:800;color:var(--ink);line-height:1.3;
+  }
+  .menu-item:active{background:var(--panel-2)}
+  .menu-item svg{width:22px;height:22px;flex:none}
+  .menu-item .mi-label{flex:1}
+  .menu-item .mi-count{font-size:12.5px;font-weight:700;color:var(--ink-2)}
+  .menu-item .mi-arrow{font-size:19px;font-weight:800;color:var(--ink-2);line-height:1}
+  .card{
+    margin-top:12px;background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--radius);padding:14px;
+  }
+  .card h3{font-size:14px;margin:0 0 4px;font-weight:800}
+  .card .hint{font-size:12.5px;color:var(--ink-2);margin:0 0 10px;line-height:1.6}
+  .card p.note{font-size:12.5px;color:var(--ink-2);line-height:1.7;margin:8px 0 0}
+  .card ol{margin:0;padding-left:20px;font-size:13.5px;line-height:1.9}
+  /* usage guide: one block per button / function, each headed by a
+     small pill naming the control it explains */
+  .help-group{margin-top:14px}
+  .help-group:first-of-type{margin-top:4px}
+  .help-title{
+    display:inline-block;font-size:12.5px;font-weight:800;margin:0;
+    background:var(--red-soft);color:var(--red-dark);
+    border-radius:99px;padding:3px 11px;line-height:1.5;
+  }
+  :root[data-theme="dark"] .help-title{color:var(--red)}
+  .help-desc{font-size:13.5px;line-height:1.8;margin:6px 0 0}
+
+  .btn{
+    border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
+    border-radius:10px;padding:8px 14px;font-size:14px;font-weight:700;
+    display:inline-flex;align-items:center;gap:7px;line-height:1;
+  }
+  .btn:active{transform:scale(.97)}
+  .btn.primary{background:var(--red);border-color:var(--red);color:#fff}
+  .btn.primary:active{background:var(--red-dark)}
+  .btn svg{width:17px;height:17px;flex:none}
+  .btn.danger{color:var(--red);border-color:var(--red);background:var(--red-soft)}
+  .export-select{
+    width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+    background:var(--panel-2);color:var(--ink);font-size:14px;font-weight:700;font-family:inherit;
+  }
+  .export-btns{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+  .export-btns .btn{justify-content:center;width:100%}
+  .btn:disabled{opacity:.45;cursor:default}
+  .btn:disabled:active{transform:none}
+  .file-label{display:inline-flex}
+  input[type="file"]{display:none}
+  .filebtns{display:flex;flex-wrap:wrap;gap:8px}
+  .docmeta{font-size:12.5px;color:var(--ink-2);margin-top:10px;word-break:break-all}
+  .docmeta .fname{font-weight:700;color:var(--ink)}
+
+  .pager{display:none;align-items:center;gap:6px;margin-top:12px}
+  .pager.show{display:flex}
+  .pager button{
+    width:38px;height:38px;border-radius:10px;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink);font-size:17px;font-weight:800;line-height:1;
+  }
+  .pager .pnum{font-weight:800;flex:1;text-align:center;font-size:13.5px}
+  .page-list-wrap{display:none}
+  .page-list-wrap.show{display:block}
+  .page-list{display:flex;flex-direction:column;gap:6px}
+
+  /* ---------- page management (a view inside the menu drawer) ----------
+     ページ管理 used to be its own side panel: the drawer slid
+     shut and the panel slid in over it, a two-step appearing
+     motion no other section had. It now lives in the drawer as
+     one of its views, so it swaps in exactly like 設定 /
+     ファイル / 書き出し / 使い方 — the only slide is the
+     drawer's own, shared by every section. */
+  .pages-add{margin:0 0 14px}
+  .pages-add-btn{width:100%;justify-content:center}
+  .pages-add .pages-add-hint{font-size:12.5px;color:var(--ink-2);margin:8px 0 0;line-height:1.6}
+  .pp-count{font-size:12.5px;font-weight:800;color:var(--red);margin-left:6px}
+  .page-item{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)}
+  .page-item.active{border-color:var(--red);background:var(--red-soft)}
+  .page-item .p-no{font-size:11px;font-weight:800;color:var(--ink-2);min-width:22px;text-align:center;flex:none}
+  .page-item.active .p-no{color:var(--red)}
+  .page-item .p-label{flex:1;min-width:0;background:none;border:0;color:var(--ink);font-size:12.5px;font-weight:700;text-align:left;padding:4px 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:2rem}
+  .page-item .p-kind{font-size:10.5px;font-weight:800;padding:3px 7px;border-radius:99px;background:var(--panel);border:1px solid var(--line);color:var(--ink-2);flex:none}
+  .page-item .p-del{width:32px;height:32px;min-height:2rem;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--red);font-size:15px;font-weight:800;line-height:1;flex:none;display:inline-flex;align-items:center;justify-content:center}
+  .page-item .p-move{width:30px;height:32px;min-height:2rem;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:12px;font-weight:800;line-height:1;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0}
+  .page-item .p-move:disabled{opacity:.3}
+  .page-item .p-move:active{background:var(--panel-2)}
+  .page-item.dragging{opacity:.45}
+  .page-item.drop-above{box-shadow:0 -3px 0 0 var(--red)}
+  .page-item.drop-below{box-shadow:0 3px 0 0 var(--red)}
+  /* reorder feedback: rows slide from their old spot to the new one
+     (FLIP, driven from movePage) and the moved row pulses a red ring
+     so it is obvious which page went where */
+  .page-item.flip-anim{transition:transform .34s cubic-bezier(.22,.9,.3,1)}
+  .page-item.just-moved{animation:pageMoved .95s ease}
+  @keyframes pageMoved{
+    0%,55%{box-shadow:0 0 0 2.5px var(--red)}
+    100%{box-shadow:0 0 0 0 rgba(0,0,0,0)}
+  }
+  @media (prefers-reduced-motion: reduce){
+    .page-item.flip-anim{transition:none}
+    .page-item.just-moved{animation:none}
+  }
+
+  .grid{display:grid;grid-template-columns:1fr;gap:12px}
+  .ctl label{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:2px}
+  .ctl label output{color:var(--red);font-weight:800}
+  input[type="range"]{width:100%;accent-color:var(--red);height:36px;margin:0}
+  /* hue bar for the mark colour: the track itself is the rainbow,
+     and the thumb is a white ring in the currently picked colour
+     (--mark follows the slider), so the choice reads at a glance */
+  input[type="range"].hue-range{
+    -webkit-appearance:none;appearance:none;background:transparent;cursor:pointer;
+  }
+  input[type="range"].hue-range::-webkit-slider-runnable-track{
+    height:16px;border-radius:99px;
+    background:linear-gradient(90deg,#ff0000,#ffff00,#00e600,#00e5e5,#0000ff,#e600e6,#ff0000);
+    box-shadow:inset 0 0 0 1px rgba(0,0,0,.18);
+  }
+  input[type="range"].hue-range::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:26px;height:26px;margin-top:-5px;
+    border-radius:50%;background:#fff;border:4px solid var(--mark);
+    box-shadow:0 1px 5px rgba(0,0,0,.4);
+  }
+  input[type="range"].hue-range::-moz-range-track{
+    height:16px;border-radius:99px;
+    background:linear-gradient(90deg,#ff0000,#ffff00,#00e600,#00e5e5,#0000ff,#e600e6,#ff0000);
+    box-shadow:inset 0 0 0 1px rgba(0,0,0,.18);
+  }
+  input[type="range"].hue-range::-moz-range-thumb{
+    width:18px;height:18px;border-radius:50%;background:#fff;
+    border:4px solid var(--mark);box-shadow:0 1px 5px rgba(0,0,0,.4);
+  }
+  /* live preview dot in the hue slider's label, drawn like a mark */
+  .mark-dot{
+    display:inline-block;width:17px;height:17px;border-radius:50%;
+    border:4.5px solid var(--mark);background:var(--mark-fill);
+    box-shadow:0 0 0 1.5px #fff, 0 1px 3px rgba(0,0,0,.3);vertical-align:-4px;
+  }
+  /* settings group headings: the settings view is split into
+     シート / マーカーと印 / その他 groups, and each group gets
+     its own rounded card (.card) with one of these headings at
+     its top, so the groups read as separate blocks */
+  .set-group{font-size:14px;font-weight:800;margin:0 0 4px}
+  .view-title{font-size:15px;font-weight:800;margin:2px 2px 0}
+  .rowbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .rowbtns .btn{flex:1 1 auto;justify-content:center}
+  .switchrow{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14px;font-weight:700}
+  .switchrow .spacer{flex:1}
+  .tgl{
+    position:relative;width:56px;height:32px;flex:none;border-radius:99px;border:0;
+    background:var(--panel-2);box-shadow:inset 0 0 0 1px var(--line);padding:0;min-height:2rem;
+  }
+  .tgl::after{
+    content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;
+    background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.3);transition:left .15s;
+  }
+  .tgl[aria-checked="true"]{background:var(--red)}
+  .tgl[aria-checked="true"]::after{left:27px}
+
+  .toast{
+    position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);
+    background:var(--ink);color:var(--bg);font-size:13.5px;font-weight:700;
+    padding:10px 18px;border-radius:99px;opacity:0;pointer-events:none;transition:.25s;z-index:60;
+    max-width:88vw;text-align:center;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  /* ---------- export result panel ----------
+     Shown after a PDF / image has been generated. Saving from
+     here is driven by real user taps: the primary button opens
+     the system share sheet (Web Share API with files), which is
+     the reliable way to save a file from inside an app webview —
+     a programmatic <a download> click is silently ignored there.
+     The image preview can also be long-pressed to save, and the
+     open / download buttons cover desktop browsers. */
+  .export-result-backdrop{
+    /* sized with dvh rather than inset:0 / bottom:0 — on iPhone
+       a fixed element stretched to the bottom edge is measured
+       against the larger layout viewport, so the dim background
+       ran past the visible bottom of the screen; 100dvh tracks
+       the height actually on screen (the app shell and the
+       drawers already size themselves this way) */
+    position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;
+    background:rgba(15,10,20,.5);z-index:55;
+    pointer-events:none;
+    /* hidden by sliding off-screen (like the drawer / pages panel),
+       not by opacity, so the buttons inside are never in a
+       zero-opacity subtree */
+    transform:translateY(103%);transition:transform .3s ease;
+    display:flex;align-items:center;justify-content:center;padding:18px;
+    touch-action:none;
+  }
+  .export-result-backdrop.show{pointer-events:auto;transform:none}
+  @media (prefers-reduced-motion: reduce){
+    .export-result-backdrop{transition:none}
+  }
+  .export-result{
+    background:var(--bg);border-radius:18px;box-shadow:var(--shadow);
+    width:min(420px,94vw);max-height:86vh;max-height:86dvh;overflow-y:auto;
+    padding:20px 18px calc(18px + env(safe-area-inset-bottom));
+  }
+  .export-result h3{font-size:16px;margin:0 0 6px;font-weight:800}
+  .export-result .er-name{font-size:13px;font-weight:700;color:var(--ink-2);margin:0 0 10px;word-break:break-all}
+  .export-result img{
+    display:block;width:100%;height:auto;border:1px solid var(--line);
+    border-radius:8px;margin:0 0 10px;background:#fff;
+    /* long-press on the preview must open the save callout, which
+       the page-wide -webkit-touch-callout:none would suppress */
+    -webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto;
+  }
+  .export-result .hint{font-size:12.5px;color:var(--ink-2);margin:0 0 6px;line-height:1.7}
+  .export-result .export-btns{margin-top:10px}
+  .export-result a.btn{justify-content:center;width:100%;text-decoration:none;box-sizing:border-box}
+
+  /* ---------- confirmation dialog （はい／いいえ） ----------
+     Shown before destructive actions: clearing every mark,
+     clearing every green marker, and resetting all settings.
+     The sandboxed page cannot use the native confirmation, so this
+     in-page dialog takes its place. Like the export result
+     panel it hides by sliding off-screen rather than by opacity,
+     so its buttons never sit in a zero-opacity subtree. It sits
+     above the drawer (z 41–43) and the toast (z 60), because it
+     is opened from inside the settings drawer. */
+  .confirm-backdrop{
+    /* viewport-height sizing instead of inset:0, for the same
+       iPhone reason as the export result backdrop above:
+       stretched to the bottom edge, the dim background extended
+       below the visible screen. The last word is 100svh — the
+       SMALL viewport height, i.e. the height that stays visible
+       even while the browser chrome is fully shown. 100dvh
+       alone still measured taller than the visible area on
+       iPhone portrait, so the dim layer (and the dialog centred
+       in it) spread too far toward the bottom; svh caps the
+       backdrop at the always-visible height, and the vh / dvh
+       declarations before it are the fallback for engines
+       without svh support */
+    position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;height:100svh;
+    background:rgba(15,10,20,.5);z-index:65;
+    pointer-events:none;
+    transform:translateY(103%);transition:transform .3s ease;
+    display:flex;align-items:center;justify-content:center;padding:18px;
+    touch-action:none;
+  }
+  .confirm-backdrop.show{pointer-events:auto;transform:none}
+  /* while closed the backdrop carries the hidden attribute, so
+     it has no box at all (the author display:flex below would
+     otherwise override the UA's [hidden] rule) */
+  .confirm-backdrop[hidden]{display:none}
+  @media (prefers-reduced-motion: reduce){
+    .confirm-backdrop{transition:none}
+  }
+  .confirm-box{
+    background:var(--bg);border-radius:18px;box-shadow:var(--shadow);
+    width:min(360px,94vw);
+    padding:20px 18px calc(18px + env(safe-area-inset-bottom));
+  }
+  .confirm-msg{font-size:15px;font-weight:700;line-height:1.7;margin:0 0 16px}
+  .confirm-btns{display:flex;gap:8px}
+  .confirm-btns .btn{flex:1;justify-content:center}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ===== full-screen stage ===== -->
+  <div class="stage-scroll" id="stageScroll">
+    <div id="stage"></div>
+  </div>
+</div>
+
+<!-- ===== floating controls ===== -->
+<div class="doc-chip" id="docName">サンプル（英単語テスト）</div>
+
+<div class="mode-ctl">
+  <button class="fab mode-btn" type="button" id="greenModeBtn" aria-pressed="false" aria-label="緑マーカーモード（ドラッグした範囲に緑マーカーを引く）">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 4.5 4 4L9 19H5v-4L15.5 4.5Z"/><path d="m13.5 6.5 4 4"/><path d="M4 21h7"/></svg>
+  </button>
+  <button class="fab mode-btn" type="button" id="eraserBtn" data-state="0" aria-pressed="false" aria-label="消しゴム（現在：オフ）。押すたびに消せる対象が切り替わります">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+    <span class="edots" aria-hidden="true"><span class="edot edot-mark"></span><span class="edot edot-green"></span></span>
+  </button>
+  <button class="fab mode-btn" type="button" id="undoBtn" aria-label="元に戻す" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+  </button>
+</div>
+
+<div class="top-ctl">
+  <div class="zoom-group" role="group" aria-label="ズーム">
+    <button type="button" id="zoomOut" aria-label="縮小">−</button>
+    <span class="zval" id="zoomVal">100%</span>
+    <button type="button" id="zoomIn" aria-label="拡大">＋</button>
+  </div>
+  <button class="fab menu-btn" type="button" id="menuBtn" aria-label="メニューを開く" aria-haspopup="true" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+</div>
+
+<div class="focus-ctl">
+  <button class="fab mode-btn" type="button" id="focusBtn" aria-pressed="false" aria-label="情報削減モード（ページ切り替えとこのボタン以外を隠して暗記に集中する）">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="M12 11.2v4.8"/><path d="M12 7.7h.01"/></svg>
+  </button>
+</div>
+
+<nav class="page-nav" id="pageNav" aria-label="ページ移動">
+  <button type="button" id="prevPageFab" aria-label="前のページ">‹</button>
+  <span class="pnum-fab" id="pageNumFab">1 / 1</span>
+  <button type="button" id="nextPageFab" aria-label="次のページ">›</button>
+</nav>
+
+<button class="peek-fab fab" type="button" id="peekBtn" aria-label="押している間だけ答えを見る">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+</button>
+
+<!-- ===== drawer ===== -->
+<div class="backdrop" id="backdrop"></div>
+<aside class="drawer" id="drawer" aria-label="メニュー" aria-hidden="true">
+  <div class="drawer-head">
+    <button class="drawer-back" type="button" id="drawerBack" aria-label="メニューに戻る" hidden>‹</button>
+    <h2 id="drawerTitle">メニュー</h2>
+    <button class="theme-btn" type="button" id="themeBtn" aria-pressed="false" aria-label="ダークモードに切り替える">
+      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+    </button>
+    <button class="drawer-close" type="button" id="drawerClose" aria-label="メニューを閉じる">✕</button>
+  </div>
+
+  <nav class="menu-list" id="menuList" aria-label="メニュー項目">
+    <button class="menu-item" type="button" data-view="file">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+      <span class="mi-label">ファイル</span>
+      <span class="mi-arrow" aria-hidden="true">›</span>
+    </button>
+    <button class="menu-item" type="button" data-view="export">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0 4-4m-4 4-4-4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+      <span class="mi-label">書き出し</span>
+      <span class="mi-arrow" aria-hidden="true">›</span>
+    </button>
+    <button class="menu-item" type="button" id="menuPagesBtn" data-view="pages">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+      <span class="mi-label">ページ管理</span>
+      <span class="mi-count" id="menuPagesCount"></span>
+      <span class="mi-arrow" aria-hidden="true">›</span>
+    </button>
+    <button class="menu-item" type="button" data-view="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+      <span class="mi-label">設定</span>
+      <span class="mi-arrow" aria-hidden="true">›</span>
+    </button>
+    <button class="menu-item" type="button" data-view="help">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+      <span class="mi-label">使い方</span>
+      <span class="mi-arrow" aria-hidden="true">›</span>
+    </button>
+  </nav>
+
+  <div class="drawer-view" id="view-file" hidden>
+  <section class="card" aria-label="ファイル">
+    <h3>ファイル</h3>
+    <p class="hint">「開く」は今のページを置き換え、「ページを追加」は後ろにページを追加します。複数ファイルをまとめて選ぶと、そのままページになります（PDFは全ページが追加されます）。</p>
+    <div class="filebtns">
+      <label class="btn primary file-label" for="fileInput" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        PDF・画像を開く
+      </label>
+      <input type="file" id="fileInput" accept="image/*,application/pdf,.pdf" multiple />
+      <label class="btn file-label" for="addFileInput" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+        ページを追加
+      </label>
+      <input type="file" id="addFileInput" accept="image/*,application/pdf,.pdf" multiple />
+      <button class="btn" id="sampleBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 5h16M4 10h10M4 15h16M4 20h7"/></svg>
+        サンプルで試す
+      </button>
+    </div>
+    <p class="docmeta"><span class="fname" id="docNameSub">サンプル（英単語テスト）</span><br /><span id="docMeta"></span></p>
+    <div class="pager" id="pager">
+      <button type="button" id="prevPage" aria-label="前のページ">‹</button>
+      <span class="pnum" id="pageNum">1 / 1</span>
+      <button type="button" id="nextPage" aria-label="次のページ">›</button>
+    </div>
+  </section>
+  </div>
+
+  <div class="drawer-view" id="view-export" hidden>
+  <section class="card" aria-label="書き出し">
+    <h3>書き出し</h3>
+    <p class="hint">今ある全ページを1つのPDFにまとめて書き出したり、表示中のページだけを画像として保存したりできます。赤シート自体は書き出されません。書き出しが終わると保存用の画面が表示されますので、「保存・共有する」から端末に保存してください。</p>
+    <div class="ctl">
+      <label for="exportTarget">焼き込む要素</label>
+      <select class="export-select" id="exportTarget">
+        <option value="all" selected>すべて（印と緑マーカー）</option>
+        <option value="green">緑マーカーのみ</option>
+        <option value="marks">印のみ</option>
+        <option value="none">なし（ページのみ）</option>
+      </select>
+    </div>
+    <div class="export-btns">
+      <button class="btn primary" type="button" id="exportPdfBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0 4-4m-4 4-4-4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        PDFで書き出す（全ページ）
+      </button>
+      <button class="btn" type="button" id="exportImgBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4 4 3 3-2 4 3"/></svg>
+        このページを画像で保存
+      </button>
+    </div>
+    <p class="docmeta" id="exportInfo"></p>
+  </section>
+  </div>
+
+  <div class="drawer-view" id="view-pages" hidden>
+  <section class="card" aria-label="ページ管理">
+    <h3>ページ管理<span class="pp-count" id="pageListCount"></span></h3>
+    <p class="hint">タップでそのページへ移動できます。↑↓ボタンやドラッグで並び替え、×で削除できます。</p>
+    <div class="pages-add">
+      <label class="btn primary file-label pages-add-btn" for="panelAddFileInput" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+        ページを追加
+      </label>
+      <input type="file" id="panelAddFileInput" accept="image/*,application/pdf,.pdf" multiple />
+      <p class="pages-add-hint">PDFや画像を選ぶと、今のページの後ろに追加されます（PDFは全ページが追加されます）。複数の画像をまとめて選ぶこともできます。</p>
+    </div>
+    <div class="page-list-wrap" id="pageListWrap">
+      <div class="page-list" id="pageList"></div>
+    </div>
+  </section>
+  </div>
+
+  <div class="drawer-view" id="view-settings" hidden>
+  <h3 class="view-title">設定</h3>
+  <section class="card" aria-label="シートの設定">
+    <h4 class="set-group">シート</h4>
+    <div class="switchrow" style="margin-top:6px">
+      <span>シートを表示</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="sheetToggle" role="switch" aria-checked="true" aria-label="シートを表示"></button>
+    </div>
+    <p class="hint" id="modeHint" style="margin-top:10px">赤シートを重ねると、赤・オレンジ色の字が見えなくなります。濃さ200%は、シートを2枚重ねたのと同じ濃さです。</p>
+    <div class="grid">
+      <div class="ctl">
+        <label for="widthRange">シートの横幅 <output id="widthOut">60%</output></label>
+        <input type="range" id="widthRange" min="15" max="150" value="60" />
+      </div>
+      <div class="ctl">
+        <label for="heightRange">シートの高さ <output id="heightOut">30%</output></label>
+        <input type="range" id="heightRange" min="8" max="150" value="30" />
+      </div>
+      <div class="ctl">
+        <label for="alphaRange">シートの濃さ <output id="alphaOut">100%</output></label>
+        <input type="range" id="alphaRange" min="0" max="200" value="100" step="5" />
+      </div>
+      <div class="ctl">
+        <label>大きさプリセット</label>
+        <div class="rowbtns" style="margin-top:2px">
+          <button class="btn" type="button" data-preset="full">全面</button>
+          <button class="btn" type="button" data-preset="half">半分</button>
+          <button class="btn" type="button" data-preset="small">小さめ</button>
+        </div>
+      </div>
+    </div>
+    <div class="rowbtns">
+      <button class="btn" type="button" id="addSheet">＋ シートを追加</button>
+      <button class="btn danger" type="button" id="delSheet">選んだシートを削除</button>
+    </div>
+  </section>
+
+  <section class="card" aria-label="マーカーと印の設定">
+    <h4 class="set-group">マーカーと印</h4>
+    <div class="grid">
+      <div class="ctl">
+        <label for="markSizeRange">印の大きさ <output id="markSizeOut">100%</output></label>
+        <input type="range" id="markSizeRange" min="50" max="300" value="100" step="10" />
+      </div>
+      <div class="ctl">
+        <label for="markHueRange">印の色 <output id="markHueOut" aria-hidden="true"><span class="mark-dot"></span></output></label>
+        <input type="range" class="hue-range" id="markHueRange" min="0" max="360" value="216" step="1" aria-label="印の色（色相）" />
+        <p class="hint" style="margin:4px 0 0">色相バーを動かすと、印の色が好きな色に変わります。すでにつけた印も含めて、すべての印に反映されます。</p>
+      </div>
+      <div class="ctl">
+        <label for="greenAlphaRange">緑マーカーの不透明度 <output id="greenAlphaOut">84%</output></label>
+        <input type="range" id="greenAlphaRange" min="10" max="100" value="84" step="1" />
+      </div>
+    </div>
+    <div class="rowbtns">
+      <button class="btn danger" type="button" id="clearMarksBtn">すべての印を消す</button>
+      <button class="btn danger" type="button" id="clearGreensBtn">すべての緑マーカーを消す</button>
+    </div>
+  </section>
+
+  <section class="card" aria-label="テーマの設定">
+    <h4 class="set-group">テーマ</h4>
+    <div class="grid">
+      <div class="ctl">
+        <label>テーマ</label>
+        <div class="seg" role="group" aria-label="テーマ">
+          <button type="button" data-theme-opt="light" aria-pressed="false">ライト</button>
+          <button type="button" data-theme-opt="dark" aria-pressed="false">ダーク</button>
+          <button type="button" data-theme-opt="system" aria-pressed="true">システムの設定に合わせる</button>
+        </div>
+        <p class="hint" style="margin:4px 0 0">メニューを開いた時の右上にある月のボタンからも、ライトとダークを切り替えられます。</p>
+      </div>
+    </div>
+    <div class="switchrow">
+      <span>背景にドットを表示</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="dotBgToggle" role="switch" aria-checked="true" aria-label="背景にドットを表示"></button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">オンにすると、PDFや画像のまわりの背景がノートのようなドット柄になります。オフにすると単色に戻ります。</p>
+    <div class="ctl" style="margin-top:14px">
+      <label for="warmRange">紙の温かみフィルター <output id="warmOut">20%</output></label>
+      <input type="range" id="warmRange" min="0" max="100" value="20" step="5" />
+      <p class="hint" style="margin:4px 0 0">ダークモードのときだけ、赤シートも含めた全体の上から淡いベージュのフィルターをかけて、白のまぶしさをおさえます。シートで隠れる具合は元の色のまま変わりません。強さを上げるほど全体が暗くなります。ライトモードではかかりません。0%でオフになります。</p>
+    </div>
+  </section>
+
+  <section class="card" aria-label="その他の設定">
+    <h4 class="set-group">その他</h4>
+    <div class="grid">
+      <div class="ctl">
+        <label for="btnAlphaRange">ボタンの不透明度 <output id="btnAlphaOut">70%</output></label>
+        <input type="range" id="btnAlphaRange" min="30" max="100" value="70" step="5" />
+        <p class="hint" style="margin:4px 0 0">浮いているボタンの背景だけが透けます。アイコンや文字は残るので、読みにくくなりにくいです。下げるほど下の紙が見えやすくなります。</p>
+      </div>
+    </div>
+    <div class="switchrow">
+      <span>ページごとにシート位置を保存</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="sheetPerPageToggle" role="switch" aria-checked="true" aria-label="ページごとにシート位置を保存"></button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">オンにすると、ページごとにシートの位置と大きさを覚えます。オフにすると、切り替えた時に開いていたページのシートが基準になり、すべてのページで共通の位置になります。</p>
+    <div class="switchrow">
+      <span>答え合わせボタン（目のボタン）を表示</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="peekToggle" role="switch" aria-checked="true" aria-label="答え合わせボタン（目のボタン）を表示"></button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">オフにすると、左下に浮いている目のボタンが表示されなくなります。</p>
+    <div class="rowbtns">
+      <button class="btn" type="button" id="resetSettingsBtn">すべての設定をデフォルトに戻す</button>
+    </div>
+  </section>
+
+  </div>
+
+  <div class="drawer-view" id="view-help" hidden>
+  <section class="card" aria-label="使い方">
+    <h3>使い方</h3>
+    <div class="help-group">
+      <h4 class="help-title">ファイルを開く・追加する</h4>
+      <p class="help-desc">教科書・プリントの写真、またはPDFを開きます。複数の画像をまとめて選ぶと、1枚ずつページになります。別のファイルは「ページを追加」から後ろに足せます（PDFは全ページが追加されます）。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">書き出し（PDF・画像）</h4>
+      <p class="help-desc">メニューの「書き出し」から、今ある全ページを1つのPDFにまとめて書き出せます。「焼き込む要素」で、印や緑マーカーを書き出すかどうかを選べます（「なし」はページだけになります）。「このページを画像で保存」を押すと、表示中のページだけを画像（PNG）として保存できます。どちらも赤シート自体は写りません。書き出しが終わると保存用の画面が表示されますので、「保存・共有する」から保存してください（画像は、プレビューを長押しして保存することもできます）。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">ページ切り替え（右下の ‹ › ボタン）</h4>
+      <p class="help-desc">右下の ‹ › ボタン、その上での左右フリック、キーボードの ← → キーでページをめくれます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">シート（赤シート）</h4>
+      <p class="help-desc">隠したい場所にシートをドラッグして、大きさを合わせます（シートは画像の外にも引き出せます）。大きさや濃さは「設定」で変更できます。赤シートを重ねると、赤・オレンジ色の字が見えなくなります。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">拡大・縮小とスクロール</h4>
+      <p class="help-desc">2本指ピンチで拡大・縮小できます。シート以外の場所は1本指ドラッグでスクロールできます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">答え合わせ（左下の目のボタン）</h4>
+      <p class="help-desc">左下のボタンを押している間だけシートが外れて、答えが見られます。設定の「答え合わせボタン（目のボタン）を表示」をオフにすると、このボタンを隠せます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">印（ダブルタップ）</h4>
+      <p class="help-desc">通常時は、ダブルタップ（マウスならダブルクリック）でその場所に丸い印がつき、印の上をダブルタップするとその印が消えます。印の大きさは上の「印の大きさ」スライダーで、印の色は「印の色」の色相バーで好きな色に変えられます（すでにつけた印の色も一緒に変わります）。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">緑マーカー（左上のペンのボタン）</h4>
+      <p class="help-desc">左上のボタンを押して、隠したい部分をドラッグすると緑マーカーが引けます。赤シートを重ねると、マーカー部分の文字が隠れます。マーカーを消すときは、モードをオンにしたままマーカーをダブルタップします。濃さは「緑マーカーの不透明度」で調整できます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">消しゴム（左上の消しゴムのボタン）</h4>
+      <p class="help-desc">左上の消しゴムボタンを押すたびに、消せる対象が「印のみ」→「緑マーカーのみ」→「印と緑マーカー」→「オフ」の順に切り替わります（ボタンの右下の丸印が、消せる対象を示します）。消しゴムがオンの間は、消したい印やマーカーをタップしたり、ドラッグでなぞったりすると消えます。緑マーカーは四角1つ分がまとめて消えます。なぞってまとめて消した分も、「元に戻す」1回で戻せます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">元に戻す（左上の矢印ボタン）</h4>
+      <p class="help-desc">左上の消しゴムボタンの下にある矢印ボタンを押すと、直前の操作を元に戻せます。印や緑マーカーの追加・削除（消しゴムで消した分も含みます）、赤シートの追加・削除・移動・大きさ変更が対象で、最大で30回分までさかのぼれます。キーボードの Ctrl + Z（Macは Cmd + Z）でも元に戻せます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">ボタンの不透明度</h4>
+      <p class="help-desc">ボタンが邪魔な時は、上の「ボタンの不透明度」スライダーを下げるとボタンの背景が透けて、下の紙が見えやすくなります。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">背景のドット</h4>
+      <p class="help-desc">PDFや画像のまわりの背景は、ノートのようなドット柄になっています。「設定」の「背景にドットを表示」をオフにすると、単色の背景に戻ります。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">紙の温かみフィルター</h4>
+      <p class="help-desc">ダークモードでは、紙の白がまぶしく見えることがあります。「設定」の「テーマ」にある「紙の温かみフィルター」の強さを上げると、赤シートも含めた全体の上から淡いベージュのフィルターがかかり、強さを上げるほど全体が暗くなります。フィルターはシートの上からかかるので、シートで隠れる具合は元の色のまま変わりません。ライトモードではかかりません。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">情報削減モード（右上の「i」ボタン）</h4>
+      <p class="help-desc">暗記に集中したい時は、右上のメニューボタンの下にある「i」ボタンで情報削減モードにすると、ページ切り替え（右下の ‹ ›）と「i」ボタン以外が隠れます。もう一度押すと元に戻ります。情報削減モード中は、赤シートの大きさ変更は角のつまみだけでできます。</p>
+    </div>
+    <p class="note">iPhoneの写真が開けない場合は、写真アプリでスクリーンショットを撮るか、JPEGで書き出してから読み込んでみてください。</p>
+    <p class="note">ファイルはこの端末の中だけで処理され、どこにも送信されません。</p>
+  </section>
+  </div>
+</aside>
+
+<!-- ===== export result panel ===== -->
+<div class="export-result-backdrop" id="exportResultBackdrop">
+  <div class="export-result" role="dialog" aria-modal="true" aria-labelledby="exportResultTitle">
+    <h3 id="exportResultTitle">書き出しが完了しました</h3>
+    <p class="er-name" id="exportResultName"></p>
+    <img id="exportResultImg" alt="書き出した画像のプレビュー" style="display:none" />
+    <p class="hint" id="exportResultHint"></p>
+    <div class="export-btns">
+      <button class="btn primary" type="button" id="exportShareBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4m0 0 4 4m-4-4L8 8"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+        保存・共有する
+      </button>
+      <a class="btn" id="exportOpenBtn" target="_blank" rel="noopener">ファイルを開く</a>
+      <button class="btn" type="button" id="exportDlBtn">ダウンロード</button>
+      <button class="btn" type="button" id="exportCloseBtn">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== confirmation dialog （はい／いいえ） ===== -->
+<div class="confirm-backdrop" id="confirmBackdrop" hidden>
+  <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirmMsg">
+    <p class="confirm-msg" id="confirmMsg"></p>
+    <div class="confirm-btns">
+      <button class="btn" type="button" id="confirmNo">いいえ</button>
+      <button class="btn danger" type="button" id="confirmYes">はい</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function(){
+  "use strict";
+  /* Never let touches become a text selection or a long-press
+     callout: block the selection itself, image dragging, the
+     long-press context menu, and iOS gesture-start, and clear any
+     selection that still slips through when a finger lifts. */
+  document.addEventListener('selectstart', function(e){ e.preventDefault(); });
+  document.addEventListener('dragstart', function(e){ e.preventDefault(); });
+  document.addEventListener('contextmenu', function(e){
+    // the export preview image is the one exception: its long-press
+    // menu ("写真に追加" etc.) is a save path, so it stays enabled
+    if(e.target && e.target.id === 'exportResultImg') return;
+    e.preventDefault();
+  });
+  document.addEventListener('gesturestart', function(e){ e.preventDefault(); });
+  window.addEventListener('pointerup', function(){
+    var sel = window.getSelection && window.getSelection();
+    if(sel && sel.rangeCount) sel.removeAllRanges();
+  });
+  var stage = document.getElementById('stage');
+  var scroll = document.getElementById('stageScroll');
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.classList.remove('show'); }, 2600);
+  }
+
+  /* ---------- document state ---------- */
+  var docCanvas = document.createElement('canvas');
+  docCanvas.id = 'docCanvas';
+  var docImg = document.createElement('img');
+  docImg.className = 'docimg';
+  docImg.alt = '読み込んだ画像';
+  docImg.style.display = 'none';
+  stage.appendChild(docCanvas);
+  stage.appendChild(docImg);
+  /* (the warm filter needs no element of its own: it is a CSS
+     filter on #stage itself, laid over the document, markers
+     and sheets together — see the filter rule on #stage in
+     the stylesheet) */
+
+  /* Unified page list: every page — sample, one image, or one page
+     of a PDF — is an entry in `pages`, so images and PDFs can be
+     mixed and flipped through with the same pager. A page is
+     { kind:'sample'|'image'|'pdf', name, marks:[], greens:[],
+     sheets:[], selectedSheetId, ... }:
+     image pages carry url/w/h, pdf pages share one pdfDoc per
+     source file plus their 1-based pageNum inside that file.
+     Marks, green markers and sheets all live on the page itself,
+     so each page keeps its own marks, markers and sheet positions
+     / sizes while flipping (the globals `marks`, `greens` and
+     `sheets` below always point at the current page's arrays). */
+  var pages = [];
+  var currentPageIdx = 0;
+  var pdfRendering = false, pdfPendingIdx = null;
+  var currentKind = 'sample'; // kind of the current page, kept in sync
+
+  function currentPage(){ return pages[currentPageIdx] || null; }
+  function syncCurrentKind(){
+    var p = currentPage();
+    currentKind = p ? p.kind : 'sample';
+  }
+  function setDocName(name, meta){
+    document.getElementById('docName').textContent = name;
+    document.getElementById('docNameSub').textContent = name;
+    document.getElementById('docMeta').textContent = meta || '';
+  }
+  /* true while the whole document is still the built-in sample
+     (now 2 pages), so opening / adding / dropping a real file
+     replaces the sample instead of keeping it */
+  function isSampleDoc(){
+    return pages.length > 0 && pages.every(function(pg){ return pg.kind === 'sample'; });
+  }
+  function pageLabel(p){
+    if(!p) return '';
+    if(p.kind === 'sample') return p.name || 'サンプル（英単語テスト）';
+    if(p.kind === 'pdf') return p.name + '（' + p.pageNum + 'ページ目）';
+    return p.name;
+  }
+  function updateDocHeader(){
+    var p = currentPage();
+    if(!p || isSampleDoc()){
+      if(pages.length <= 1) setDocName('サンプル（英単語テスト）', '自分のファイルを開くと差し替わります。');
+      else setDocName(pageLabel(p), 'サンプル・全' + pages.length + 'ページ ／ 自分のファイルを開くと差し替わります。');
+    } else if(pages.length === 1){
+      if(p.kind === 'image') setDocName(p.name, p.w + ' × ' + p.h + ' px');
+      else if(p.kind === 'pdf') setDocName(p.name, 'PDF・全' + pages.length + 'ページ');
+      else setDocName(pageLabel(p), '');
+    } else {
+      var names = {};
+      pages.forEach(function(pg){ names[pg.name || 'サンプル'] = true; });
+      var fileCount = Object.keys(names).length;
+      var meta = '全' + pages.length + 'ページ' + (fileCount > 1 ? '・' + fileCount + 'ファイル' : '');
+      if(p.kind === 'image') meta += ' ／ ' + p.w + ' × ' + p.h + ' px';
+      setDocName(pageLabel(p), meta);
+    }
+    renderPageList();
+  }
+  function renderPageList(){
+    var wrap = document.getElementById('pageListWrap');
+    var list = document.getElementById('pageList');
+    var multi = pages.length > 1;
+    wrap.classList.toggle('show', true);
+    document.getElementById('pageListCount').textContent = '全' + pages.length + 'ページ';
+    var menuCount = document.getElementById('menuPagesCount');
+    if(menuCount) menuCount.textContent = '（全' + pages.length + 'ページ）';
+    list.innerHTML = '';
+    pages.forEach(function(pg, i){
+      var item = document.createElement('div');
+      item.className = 'page-item' + (i === currentPageIdx ? ' active' : '');
+      var no = document.createElement('span');
+      no.className = 'p-no'; no.textContent = String(i + 1);
+      var label = document.createElement('button');
+      label.type = 'button'; label.className = 'p-label';
+      label.textContent = pageLabel(pg);
+      label.title = pageLabel(pg);
+      label.addEventListener('click', function(){ goToPage(i + 1); setPagesPanel(false); });
+      var kind = document.createElement('span');
+      kind.className = 'p-kind';
+      kind.textContent = pg.kind === 'pdf' ? 'PDF' : (pg.kind === 'image' ? '画像' : 'サンプル');
+      var up = document.createElement('button');
+      up.type = 'button'; up.className = 'p-move'; up.textContent = '↑';
+      up.disabled = !multi || i === 0;
+      up.setAttribute('aria-label', (i + 1) + 'ページ目を上へ移動');
+      up.addEventListener('click', function(){ movePage(i, i - 1); });
+      var down = document.createElement('button');
+      down.type = 'button'; down.className = 'p-move'; down.textContent = '↓';
+      down.disabled = !multi || i === pages.length - 1;
+      down.setAttribute('aria-label', (i + 1) + 'ページ目を下へ移動');
+      down.addEventListener('click', function(){ movePage(i, i + 1); });
+      var del = document.createElement('button');
+      del.type = 'button'; del.className = 'p-del'; del.textContent = '×';
+      if(!multi) del.style.display = 'none';
+      del.setAttribute('aria-label', (i + 1) + 'ページ目を削除');
+      del.addEventListener('click', function(){ removePage(i); });
+      item.appendChild(no); item.appendChild(label); item.appendChild(kind);
+      if(multi){ item.appendChild(up); item.appendChild(down); }
+      item.appendChild(del);
+      if(multi){
+        /* drag to reorder (desktop / mouse): dragging an item over
+           another shows an insertion line; dropping moves the page */
+        item.draggable = true;
+        item.addEventListener('dragstart', function(e){
+          dragPageIdx = i;
+          item.classList.add('dragging');
+          if(e.dataTransfer){ e.dataTransfer.effectAllowed = 'move'; try{ e.dataTransfer.setData('text/plain', String(i)); }catch(err){} }
+        });
+        item.addEventListener('dragend', function(){
+          dragPageIdx = null;
+          var items = list.querySelectorAll('.page-item');
+          for(var k = 0; k < items.length; k++) items[k].classList.remove('dragging', 'drop-above', 'drop-below');
+        });
+        item.addEventListener('dragover', function(e){
+          if(dragPageIdx === null || dragPageIdx === i) return;
+          e.preventDefault();
+          if(e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+          var r = item.getBoundingClientRect();
+          var below = (e.clientY - r.top) > r.height / 2;
+          item.classList.toggle('drop-below', below);
+          item.classList.toggle('drop-above', !below);
+        });
+        item.addEventListener('dragleave', function(){
+          item.classList.remove('drop-above', 'drop-below');
+        });
+        item.addEventListener('drop', function(e){
+          e.preventDefault();
+          if(dragPageIdx === null || dragPageIdx === i) return;
+          var r = item.getBoundingClientRect();
+          var below = (e.clientY - r.top) > r.height / 2;
+          var target = below ? i + 1 : i;
+          if(dragPageIdx < target) target--;
+          var from = dragPageIdx;
+          dragPageIdx = null;
+          movePage(from, target);
+        });
+      }
+      list.appendChild(item);
+    });
+  }
+  var dragPageIdx = null;
+  /* Move the page at `from` to position `to`. Marks, green
+     markers and sheets live on the page objects themselves, so
+     they travel with the page. The
+     current-page index is adjusted so the page being viewed stays
+     the same page, just at its new number. */
+  function movePage(from, to){
+    if(from === to || from < 0 || to < 0 || from >= pages.length || to >= pages.length) return;
+    /* FLIP setup: remember where each row sits BEFORE the reorder.
+       renderPageList() rebuilds the rows from scratch, so after the
+       rebuild each row is placed back at its old spot and then
+       transitioned to its real one — the rows visibly slide past
+       each other instead of the list just snapping to the new order. */
+    var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var listEl = document.getElementById('pageList');
+    var orderBefore = pages.slice();
+    var topsBefore = null;
+    if(!reduceMotion && listEl){
+      topsBefore = [];
+      var kids = listEl.children;
+      for(var k = 0; k < kids.length; k++) topsBefore.push(kids[k].getBoundingClientRect().top);
+    }
+    var moved = pages.splice(from, 1)[0];
+    pages.splice(to, 0, moved);
+    if(currentPageIdx === from) currentPageIdx = to;
+    else if(from < currentPageIdx && to >= currentPageIdx) currentPageIdx--;
+    else if(from > currentPageIdx && to <= currentPageIdx) currentPageIdx++;
+    syncCurrentKind();
+    updatePager();
+    updateDocHeader();
+    if(listEl){
+      var items = listEl.children;
+      if(topsBefore){
+        for(var j = 0; j < items.length && j < pages.length; j++){
+          var oldIdx = orderBefore.indexOf(pages[j]);
+          if(oldIdx < 0 || topsBefore[oldIdx] == null) continue;
+          var delta = topsBefore[oldIdx] - items[j].getBoundingClientRect().top;
+          if(delta) items[j].style.transform = 'translateY(' + delta + 'px)';
+        }
+        /* reflow once with the offsets in place, then release them
+           under the transition so every row glides to its new spot */
+        void listEl.offsetHeight;
+        for(var m = 0; m < items.length; m++){
+          if(items[m].style.transform){
+            items[m].classList.add('flip-anim');
+            items[m].style.transform = '';
+          }
+        }
+        setTimeout(function(){
+          var its = listEl.children;
+          for(var q = 0; q < its.length; q++) its[q].classList.remove('flip-anim');
+        }, 420);
+      }
+      /* pulse the row that actually moved, and say where it landed */
+      var movedItem = items[to];
+      if(movedItem && !reduceMotion){
+        movedItem.classList.remove('just-moved');
+        void movedItem.offsetWidth;
+        movedItem.classList.add('just-moved');
+      }
+      toast('ページを' + (to + 1) + '番目に移動しました。');
+    }
+  }
+  /* Page management lives inside the menu drawer as one of its
+     views (view-pages in the markup), reached from the menu's
+     「ページ管理」 entry like every other section — it used to
+     be a separate side panel with its own slide-in, which made
+     its appearing motion unlike all the others. setDrawer and
+     showDrawerView are hoisted function declarations from the
+     drawer section below, and handleFiles is hoisted too. */
+
+  /* ---------- overlay lock ----------
+     While the menu drawer is open,
+     the document behind them must be completely inert. Covering
+     the screen with a backdrop is not enough on its own: on some
+     browsers (notably iOS WebKit) a drag that starts on the
+     dimmed backdrop — or slides off the panel — can still be
+     delivered to the stage's gesture handlers underneath, so the
+     document panned and sheets dragged while a panel was open.
+     Every stage gesture handler therefore checks `overlayOpen`
+     and stands down, any gesture already in flight is cancelled
+     the moment an overlay opens, and the stage's hit testing is
+     switched off as a second layer. All document movement in
+     this app is driven by those handlers, so gating them gates
+     the movement itself, however the event was delivered.
+     (`drawer`, `pointers`, `panStart` and friends are declared
+     later in this scope; this only runs from click handlers,
+     after the whole script has been evaluated.) */
+  var overlayOpen = false;
+  /* Cancel functions of sheet drags currently in flight (see
+     attachSheetEvents). Those drags track the finger through
+     listeners on window, so clearing the pointer map alone could
+     not stop them: when an overlay opens they are torn down
+     through this registry instead, so a drag can neither keep
+     moving the sheet under the panel nor quietly resume after
+     the panel closes. */
+  var dragCancels = [];
+  function registerDragCancel(fn){ dragCancels.push(fn); }
+  function unregisterDragCancel(fn){
+    var i = dragCancels.indexOf(fn);
+    if(i >= 0) dragCancels.splice(i, 1);
+  }
+  function cancelStageGestures(){
+    pointers.clear();
+    panStart = null;
+    pinchStart = null;
+    pinchActive = false;
+    dtDown = null; dtLast = null;
+    eraserStroke = null;
+    cancelGreenDrag();
+    var cancels = dragCancels.slice();
+    dragCancels.length = 0;
+    cancels.forEach(function(fn){ try{ fn(); }catch(e){} });
+  }
+  function syncOverlayLock(){
+    overlayOpen = drawer.classList.contains('open');
+    scroll.style.pointerEvents = overlayOpen ? 'none' : '';
+    if(overlayOpen) cancelStageGestures();
+  }
+  /* True while ANY overlay (menu drawer, export
+     result) is up. Checked live from the DOM classes, not only
+     from the cached `overlayOpen` flag, so a flag that somehow
+     drifted can never leave the stage unlocked. */
+  function anyOverlayOpen(){
+    return overlayOpen
+      || drawer.classList.contains('open')
+      || document.getElementById('exportResultBackdrop').classList.contains('show');
+  }
+  /* Engage the lock the moment the menu button is PRESSED, not
+     when its click lands. On iPhone a swipe that starts in the
+     same beat as the tap could still reach the sheet under the
+     still-opening drawer: the browser settles a touch's target
+     before the click handler has run, so a lock that only
+     starts on click is already too late for that first swipe.
+     The release is syncOverlayLock recomputing from the real
+     classes — if the press turns out not to open anything, the
+     pointerup resync (or the fallback timer) lifts the
+     pre-lock again. */
+  function engageOverlayLock(){
+    if(overlayOpen) return;
+    overlayOpen = true;
+    scroll.style.pointerEvents = 'none';
+    cancelStageGestures();
+    window.addEventListener('pointerup', function(){
+      setTimeout(syncOverlayLock, 0);
+    }, { once: true });
+    setTimeout(syncOverlayLock, 600);
+  }
+  /* Last line of defence, in the capture phase: while an
+     overlay is open, a pointer press that lands anywhere
+     outside the overlay panels themselves is stopped at the
+     window, before it can travel down to the stage, a sheet,
+     or any other control under the dimmed area — however the
+     browser resolved the touch's target. Presses inside the
+     drawer / export panel pass through untouched
+     (the drawer still scrolls, its buttons still work), and
+     the menu button keeps its own press so its click can
+     still open the drawer. Only propagation is stopped, never
+     preventDefault, so clicks (e.g. tap-the-backdrop-to-close)
+     keep working exactly as before. */
+  window.addEventListener('pointerdown', function(ev){
+    if(!anyOverlayOpen()) return;
+    var t = ev.target;
+    if(t && t.closest && (t.closest('#drawer') || t.closest('#exportResultBackdrop') || t.closest('#confirmBackdrop'))) return;
+    if(t === menuBtn) return;
+    ev.stopPropagation();
+  }, true);
+  /* Page management is a drawer view now, so "closing the page
+     panel" (after a page jump, entering focus mode, Escape…)
+     means closing the drawer, and "opening" it means opening
+     the drawer on that view. Kept as a small shim because those
+     callers still speak in these terms; setDrawer and
+     showDrawerView are hoisted declarations from below. */
+  function setPagesPanel(open){
+    if(open){ setDrawer(true); showDrawerView('pages'); }
+    else setDrawer(false);
+  }
+  document.getElementById('panelAddFileInput').addEventListener('change', function(){
+    handleFiles(this.files, 'append');
+    this.value = '';
+  });
+  function removePage(idx){
+    if(pages.length <= 1) return;
+    var removed = pages[idx];
+    pages.splice(idx, 1);
+    if(removed && removed.kind === 'image' && removed.url){
+      try{ URL.revokeObjectURL(removed.url); }catch(e){}
+    }
+    if(currentPageIdx > idx) currentPageIdx--;
+    if(currentPageIdx >= pages.length) currentPageIdx = pages.length - 1;
+    if(currentPageIdx < 0) currentPageIdx = 0;
+    syncCurrentKind();
+    updatePager();
+    renderCurrentPage();
+    toast('ページを1つ削除しました（残り' + pages.length + 'ページ）。');
+  }
+  function updatePager(){
+    var p = document.getElementById('pager');
+    var fab = document.getElementById('pageNav');
+    var multi = pages.length > 1;
+    if(multi){ p.classList.add('show'); fab.classList.add('show'); }
+    else { p.classList.remove('show'); fab.classList.remove('show'); }
+    var label = (currentPageIdx + 1) + ' / ' + Math.max(pages.length, 1);
+    document.getElementById('pageNum').textContent = label;
+    document.getElementById('pageNumFab').textContent = label;
+    var atFirst = currentPageIdx <= 0, atLast = currentPageIdx >= pages.length - 1;
+    document.getElementById('prevPage').disabled = atFirst;
+    document.getElementById('nextPage').disabled = atLast;
+    document.getElementById('prevPageFab').disabled = atFirst;
+    document.getElementById('nextPageFab').disabled = atLast;
+  }
+  function goToPage(n){
+    if(pages.length <= 1) return;
+    var target = Math.min(pages.length, Math.max(1, n));
+    if(target - 1 === currentPageIdx && !pdfRendering) return;
+    currentPageIdx = target - 1;
+    syncCurrentKind();
+    updatePager();
+    renderCurrentPage();
+  }
+  function goPrevPage(){ goToPage(currentPageIdx); }
+  function goNextPage(){ goToPage(currentPageIdx + 2); }
+
+  /* ---------- sample document (2 pages) ----------
+     The sample is 2 pages on purpose: page turning, the page
+     list, and the per-page sheet position saving can all be
+     checked without opening a real file. Page 2 has different
+     words and a different memo, so it is obvious at a glance
+     which page is showing. `variant` is 1 or 2. */
+  function paintSample(c, W, H, variant){
+    var isP2 = variant === 2;
+    c.fillStyle = '#ffffff'; c.fillRect(0,0,W,H);
+    c.fillStyle = '#22222a';
+    c.font = '800 54px "Hiragino Sans", sans-serif';
+    c.fillText(isP2 ? '英単語テスト　― サンプル 2 ―' : '英単語テスト　― サンプル ―', 70, 110);
+    c.strokeStyle = '#bbbbc4'; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(70,140); c.lineTo(W-70,140); c.stroke();
+    c.font = '500 30px "Hiragino Sans", sans-serif';
+    c.fillStyle = '#55555f';
+    if(isP2){
+      c.fillText('2ページ目です。右下の ‹ › ボタンで', 70, 205);
+      c.fillText('1ページ目と行き来できます', 70, 250);
+    } else {
+      c.fillText('赤い字は赤シートで隠れます', 70, 205);
+      c.fillText('緑マーカーの部分も赤シートで隠れます。濃さは設定で調整できます', 70, 250);
+    }
+
+    /* answers are printed in red ink, so they hide under the
+       red sheet; marker rows stay as they were */
+    var rows = isP2 ? [
+      ['9. 学校', 'school', false],
+      ['10. 先生', 'teacher', false],
+      ['11. 友達', 'friend', true],
+      ['12. 未来', 'future', false],
+      ['13. 旅行', 'travel', true],
+      ['14. 音楽', 'music', false],
+      ['15. 天気', 'weather', false],
+      ['16. 動物', 'animal', true]
+    ] : [
+      ['1. りんご', 'apple', false],
+      ['2. 図書館', 'library', false],
+      ['3. 重要な', 'important', true],
+      ['4. 環境', 'environment', false],
+      ['5. 経験', 'experience', true],
+      ['6. 明日', 'tomorrow', false],
+      ['7. 質問', 'question', false],
+      ['8. 政府', 'government', true]
+    ];
+    var y = 360;
+    rows.forEach(function(r){
+      c.font = '700 44px "Hiragino Sans", sans-serif';
+      c.fillStyle = '#22222a';
+      c.fillText(r[0], 80, y);
+      var ansX = 480;
+      c.font = '700 46px "Hiragino Sans", sans-serif';
+      var wAns = c.measureText(r[1]).width;
+      if(r[2]){
+        // dark green marker behind the answer word
+        c.fillStyle = 'rgba(0,80,35,0.85)';
+        c.fillRect(ansX - 12, y - 46, wAns + 24, 62);
+        c.fillStyle = '#10231a';
+      } else {
+        c.fillStyle = '#ff2323';
+      }
+      c.fillText(r[1], ansX, y);
+      y += 96;
+    });
+
+    if(isP2){
+      c.font = '500 32px "Hiragino Sans", sans-serif';
+      c.fillStyle = '#22222a';
+      c.fillText('理科メモ：', 70, y + 30);
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('水が沸とうする温度は', 70, y + 95);
+      c.fillStyle = '#ff2323';
+      c.font = '700 36px "Hiragino Sans", sans-serif';
+      c.fillText('100℃', 500, y + 95);
+      c.fillStyle = '#22222a';
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('で、日本一高い山は', 660, y + 95);
+      c.fillStyle = '#ff7d1a';
+      c.font = '700 36px "Hiragino Sans", sans-serif';
+      c.fillText('富士山', 1010, y + 95);
+    } else {
+      c.font = '500 32px "Hiragino Sans", sans-serif';
+      c.fillStyle = '#22222a';
+      c.fillText('歴史メモ：', 70, y + 30);
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('江戸幕府を開いたのは', 70, y + 95);
+      c.fillStyle = '#ff7d1a';
+      c.font = '700 36px "Hiragino Sans", sans-serif';
+      c.fillText('徳川家康', 470, y + 95);
+      c.fillStyle = '#22222a';
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('で、開いた年は', 700, y + 95);
+      c.fillStyle = '#ff2323';
+      c.font = '700 36px "Hiragino Sans", sans-serif';
+      c.fillText('1603年', 960, y + 95);
+    }
+
+    /* second memo: red / orange answers, like the first memo,
+       so the red sheet has something to hide here too */
+    c.font = '500 32px "Hiragino Sans", sans-serif';
+    c.fillStyle = '#22222a';
+    if(isP2){
+      c.fillText('社会メモ：', 70, y + 160);
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('日本の首都は', 70, y + 225);
+      c.fillStyle = '#ff2323';
+      c.font = '700 36px "Hiragino Sans", sans-serif';
+      c.fillText('東京', 290, y + 225);
+      c.fillStyle = '#22222a';
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('で、一番大きな湖は', 380, y + 225);
+      c.fillStyle = '#ff7d1a';
+      c.font = '700 36px "Hiragino Sans", sans-serif';
+      c.fillText('琵琶湖', 705, y + 225);
+      c.fillStyle = '#22222a';
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('です', 830, y + 225);
+    } else {
+      c.fillText('理科メモ：', 70, y + 160);
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('水が氷になる温度は', 70, y + 225);
+      c.fillStyle = '#ff2323';
+      c.font = '700 36px "Hiragino Sans", sans-serif';
+      c.fillText('0℃', 390, y + 225);
+      c.fillStyle = '#22222a';
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('で、雪がとける季節は', 470, y + 225);
+      c.fillStyle = '#ff7d1a';
+      c.font = '700 36px "Hiragino Sans", sans-serif';
+      c.fillText('春', 825, y + 225);
+      c.fillStyle = '#22222a';
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('です', 880, y + 225);
+    }
+  }
+  function drawSampleCanvas(){
+    var W = 1240, H = 1560;
+    docCanvas.width = W; docCanvas.height = H;
+    docCanvas.style.display = 'block';
+    docImg.style.display = 'none';
+    var p = currentPage();
+    paintSample(docCanvas.getContext('2d'), W, H, p && p.kind === 'sample' ? (p.sampleVariant || 1) : 1);
+  }
+  /* Every new page starts with one default sheet (60% × 30%,
+     centred) of its own, so flipping to a fresh page never leaves
+     the user sheetless, and each page's sheet can then be moved /
+     resized independently. `nextId` is declared in the sheets
+     section below; by the time any page is created (init onwards)
+     it has been initialised. */
+  function makeDefaultSheet(){
+    return { id: nextId++, x: 20, y: 35, w: 60, h: 30 };
+  }
+  function makeSamplePage(variant){
+    var sh = makeDefaultSheet();
+    var v = variant === 2 ? 2 : 1;
+    return { kind: 'sample', sampleVariant: v, name: v === 2 ? 'サンプル（英単語テスト・2ページ目）' : 'サンプル（英単語テスト）', marks: [], greens: [], sheets: [sh], selectedSheetId: sh.id };
+  }
+  function drawSample(){
+    if(typeof clearUndo === 'function') clearUndo();
+    pages = [makeSamplePage(1), makeSamplePage(2)];
+    currentPageIdx = 0;
+    syncCurrentKind();
+    updatePager();
+    renderCurrentPage();
+  }
+  /* Render whatever page is current. Marks follow the page: the
+     global `marks` array is re-pointed at this page's own array
+     (declared in the marks section; by call time it exists). */
+  function renderCurrentPage(){
+    var p = currentPage();
+    if(!p) return;
+    syncCurrentKind();
+    if(typeof marks !== 'undefined'){
+      if(!p.marks) p.marks = [];
+      marks = p.marks;
+    }
+    if(typeof greens !== 'undefined'){
+      if(!p.greens) p.greens = [];
+      greens = p.greens;
+    }
+    /* Sheets follow the page too: re-point the global `sheets`
+       at this page's own array and restore the sheet that was
+       selected on this page, so coming back to a page shows its
+       sheets exactly where they were left. */
+    if(typeof sheets !== 'undefined'){
+      if(!p.sheets) p.sheets = [];
+      if(typeof sheetPerPage !== 'undefined' && !sheetPerPage && typeof sharedSheets !== 'undefined' && sharedSheets){
+        /* OFF mode: ignore this page's own (stale) sheets and use
+           the one shared array for every page */
+        sheets = sharedSheets;
+        selectedId = (sharedSelectedId != null && sheets.some(function(s){ return s.id === sharedSelectedId; }))
+          ? sharedSelectedId
+          : (sheets.length ? sheets[sheets.length - 1].id : null);
+        sharedSelectedId = selectedId;
+      } else {
+        sheets = p.sheets;
+        selectedId = (p.selectedSheetId != null && sheets.some(function(s){ return s.id === p.selectedSheetId; }))
+          ? p.selectedSheetId
+          : (sheets.length ? sheets[sheets.length - 1].id : null);
+      }
+      if(typeof renderSheets === 'function') renderSheets();
+      if(typeof syncSizeControls === 'function') syncSizeControls();
+    }
+    if(p.kind === 'sample'){
+      drawSampleCanvas();
+      if(typeof renderMarks === 'function') renderMarks();
+      if(typeof renderGreens === 'function') renderGreens();
+      updatePager(); updateDocHeader();
+      centerStage();
+    } else if(p.kind === 'image'){
+      docImg.src = p.url;
+      docImg.style.display = 'block';
+      docCanvas.style.display = 'none';
+      if(typeof renderMarks === 'function') renderMarks();
+      if(typeof renderGreens === 'function') renderGreens();
+      updatePager(); updateDocHeader();
+      centerStage();
+    } else if(p.kind === 'pdf'){
+      renderPdfPageFor(p);
+    }
+  }
+
+  /* ---------- sheets ---------- */
+  /* `sheets` always points at the current page's own sheet array
+     (renderCurrentPage re-points it on every page flip, like
+     `marks` and `greens`), so moving / resizing / adding / deleting
+     a sheet only ever affects the page it was done on, and each
+     page remembers its sheet positions and sizes. `selectedId`
+     likewise mirrors the current page's selectedSheetId — every
+     change of selection is written back to the page object. */
+  var sheets = [];
+  var selectedId = null;
+  var nextId = 1;
+  /* Per-page sheet saving toggle (「ページごとにシート位置を保存」,
+     default ON). ON: `sheets` points at the current page's own
+     array, as above. OFF: every page shares one array,
+     `sharedSheets`; renderCurrentPage points `sheets` at it
+     instead, so moving / resizing / adding / deleting a sheet in
+     OFF mode is seen on every page at once. Switching ON → OFF
+     seeds the shared array from the page open at that moment (that
+     page's sheets become the基準). Switching OFF → ON copies the
+     shared array into every page, from where per-page saving
+     resumes. The per-page arrays are left untouched while OFF, so
+     no extra work happens on page flips in either mode. */
+  var sheetPerPage = true;
+  var sharedSheets = null;
+  var sharedSelectedId = null;
+  function cloneSheets(arr){
+    return (arr || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h }; });
+  }
+  /* Sheet density, 0–200% on the slider, starting at 100%.
+     Layered model: every full 100% is one whole film, and the
+     remainder is one more film at that strength — 120% = a 100%
+     film plus a 20% film stacked on top, 200% = two full films.
+     The first film follows the usual curve up to pure red
+     (255,0,0) at 100%, which fully merges red/orange ink into the
+     background. A stacked film cannot push green/blue below 0, so
+     extra layers are expressed the way real stacked red acetate
+     behaves: the red itself sinks deeper (the R channel drops),
+     the whole sheet darkens, and dark green marker or heavy black
+     type showing through the first film gets buried too. */
+  var density = 100;
+  var pinchActive = false; // true while a 2-finger pinch owns the gesture; sheet drags must stand down
+  function filmColor(){
+    var base = Math.min(density, 100);
+    var ch = Math.round(255 * Math.pow(1 - base / 100, 2));
+    var main = 255;
+    if(density > 100){
+      var extra = density - 100;
+      main = Math.round(255 * (1 - 0.45 * extra / 100));
+    }
+    return 'rgb(' + main + ',' + ch + ',' + ch + ')';
+  }
+
+  function addSheet(x, y, w, h){
+    if(sheets.length >= 6){ toast('シートは6枚までです。'); return null; }
+    var s = { id: nextId++, x: x, y: y, w: w, h: h };
+    sheets.push(s);
+    selectedId = s.id;
+    if(!sheetPerPage) sharedSelectedId = s.id;
+    var cpAdd = currentPage();
+    if(cpAdd) cpAdd.selectedSheetId = s.id;
+    renderSheets();
+    syncSizeControls();
+    return s;
+  }
+  function getSelected(){
+    for(var i=0;i<sheets.length;i++) if(sheets[i].id === selectedId) return sheets[i];
+    return sheets[0] || null;
+  }
+  function renderSheets(){
+    var olds = stage.querySelectorAll('.sheet');
+    for(var i=0;i<olds.length;i++) olds[i].remove();
+    sheets.forEach(function(s){
+      var el = document.createElement('div');
+      el.className = 'sheet' + (s.id === selectedId ? ' selected' : '');
+      el.dataset.id = s.id;
+      el.style.left = s.x + '%';
+      el.style.top = s.y + '%';
+      el.style.width = s.w + '%';
+      el.style.height = s.h + '%';
+      el.innerHTML = '<span class="film" style="background:' + filmColor() + '"></span><span class="grip"></span>' +
+        '<span class="handle w" data-dir="w"></span>' +
+        '<span class="handle n" data-dir="n"></span>' +
+        '<span class="handle nw" data-dir="nw"></span>';
+      stage.appendChild(el);
+      attachSheetEvents(el, s);
+    });
+  }
+  function syncSizeControls(){
+    var s = getSelected();
+    if(!s) return;
+    document.getElementById('widthRange').value = Math.round(s.w);
+    document.getElementById('heightRange').value = Math.round(s.h);
+    document.getElementById('widthOut').textContent = Math.round(s.w) + '%';
+    document.getElementById('heightOut').textContent = Math.round(s.h) + '%';
+  }
+
+  /* Select a sheet WITHOUT re-rendering: renderSheets() destroys and
+     recreates the sheet elements, which used to happen on pointerdown —
+     the element the finger/mouse had just grabbed vanished mid-gesture,
+     so the drag never started and sheets could not be moved at all.
+     Selection now only toggles a class, and drag tracking listens on
+     window so the gesture survives any re-render. */
+  function selectSheet(id){
+    selectedId = id;
+    if(!sheetPerPage) sharedSelectedId = id;
+    var cpSel = currentPage();
+    if(cpSel) cpSel.selectedSheetId = id;
+    var els = stage.querySelectorAll('.sheet');
+    for(var i=0;i<els.length;i++){
+      els[i].classList.toggle('selected', Number(els[i].dataset.id) === id);
+    }
+    syncSizeControls();
+  }
+
+  function attachSheetEvents(el, s){
+    el.addEventListener('pointerdown', function(ev){
+      if(anyOverlayOpen()) return; // menu open: document is inert
+      if(ev.target.classList.contains('handle')) return;
+      ev.preventDefault();
+      selectSheet(s.id);
+      var rect = stage.getBoundingClientRect();
+      var startX = ev.clientX, startY = ev.clientY;
+      var ox = s.x, oy = s.y;
+      var dragSnap = snapshotState(), dragMoved = false;
+      function move(e){
+        if(pinchActive || anyOverlayOpen()) return;
+        dragMoved = true;
+        var dx = (e.clientX - startX) / rect.width * 100;
+        var dy = (e.clientY - startY) / rect.height * 100;
+        // the sheet may be pulled out past the document edge; keep at
+        // least ~12% of it overlapping the page so it stays grabbable
+        var loX = -(s.w - 12), hiX = 100 - 12;
+        var loY = -(s.h - 12), hiY = 100 - 12;
+        if(loX > hiX) loX = hiX;
+        if(loY > hiY) loY = hiY;
+        s.x = Math.min(hiX, Math.max(loX, ox + dx));
+        s.y = Math.min(hiY, Math.max(loY, oy + dy));
+        el.style.left = s.x + '%'; el.style.top = s.y + '%';
+      }
+      function up(){
+        unregisterDragCancel(up);
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        if(dragMoved && (s.x !== ox || s.y !== oy)) pushUndoSnapshot(dragSnap);
+      }
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+      // if a menu / panel opens mid-drag, cancelStageGestures
+      // runs this same teardown so the drag cannot outlive it
+      registerDragCancel(up);
+    });
+    var handles = el.querySelectorAll('.handle');
+    handles.forEach(function(h){
+      h.addEventListener('pointerdown', function(ev){
+        if(anyOverlayOpen()) return; // menu open: document is inert
+        /* focus (i) mode: corner-only resizing — edge handles are
+           hidden by CSS, and this refuses an edge drag even if one
+           somehow still receives the touch (focusMode is declared
+           later in this scope and is set by the time taps happen) */
+        if(focusMode && h.dataset.dir !== 'nw') return;
+        ev.preventDefault(); ev.stopPropagation();
+        selectSheet(s.id);
+        var dir = h.dataset.dir;
+        var rect = stage.getBoundingClientRect();
+        var startX = ev.clientX, startY = ev.clientY;
+        var ox = s.x, oy = s.y, ow = s.w, oh = s.h;
+        var dragSnap = snapshotState(), dragMoved = false;
+        function move(e){
+          if(pinchActive || anyOverlayOpen()) return;
+          dragMoved = true;
+          var dx = (e.clientX - startX) / rect.width * 100;
+          var dy = (e.clientY - startY) / rect.height * 100;
+          // the handles sit on the left/top edges, so the far
+          // (right/bottom) edge stays put: pulling the handle grows
+          // the sheet towards the left/top and moves its origin,
+          // with the clamp applied to the size first so the fixed
+          // edge never drifts when the size hits its limit
+          if(dir === 'w' || dir === 'nw'){
+            var nw = Math.min(150, Math.max(10, ow - dx));
+            s.x = ox + (ow - nw); s.w = nw;
+          }
+          if(dir === 'n' || dir === 'nw'){
+            var nh = Math.min(150, Math.max(6, oh - dy));
+            s.y = oy + (oh - nh); s.h = nh;
+          }
+          el.style.left = s.x + '%'; el.style.top = s.y + '%';
+          el.style.width = s.w + '%'; el.style.height = s.h + '%';
+          syncSizeControls();
+        }
+        function up(){
+          unregisterDragCancel(up);
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
+          if(dragMoved && (s.x !== ox || s.y !== oy || s.w !== ow || s.h !== oh)) pushUndoSnapshot(dragSnap);
+        }
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+        registerDragCancel(up);
+      });
+    });
+  }
+
+  /* ---------- marks & modes ---------- */
+  /* Marks are plain coloured circles stored as % positions on the
+     stage (same scheme as the sheets), so they follow the document
+     through pan and zoom. 100% size = 16px across — the sheet
+     knob's size. The colour is the hue-bar setting below. */
+  var marks = [];
+  var nextMarkId = 1;
+  var markSizePct = 100;
+  var MARK_BASE = 16;
+  /* Mark colour, picked on the hue bar in settings (「印の色」).
+     Only the hue is stored; the colour itself is always
+     hsl(hue, 100%, 50%), whose 216° default is exactly the
+     long-standing blue #0066ff. applyMarkColor pushes the colour
+     into the --mark / --mark-fill CSS variables, so every mark
+     already stamped — plus the eraser button's blue dot and the
+     hue thumb itself — recolours live with no re-render, and
+     the export painter reads the same hue via markRgb(). */
+  var markHue = 216;
+  function markRgb(){
+    var h = (((markHue % 360) + 360) % 360) / 60;
+    var x = 1 - Math.abs(h % 2 - 1);
+    var r, g, b;
+    if(h < 1){ r = 1; g = x; b = 0; }
+    else if(h < 2){ r = x; g = 1; b = 0; }
+    else if(h < 3){ r = 0; g = 1; b = x; }
+    else if(h < 4){ r = 0; g = x; b = 1; }
+    else if(h < 5){ r = x; g = 0; b = 1; }
+    else { r = 1; g = 0; b = x; }
+    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+  }
+  function applyMarkColor(){
+    var rgb = markRgb();
+    var root = document.documentElement.style;
+    root.setProperty('--mark', 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')');
+    // the centre stays solid white whatever the hue: only the
+    // ring takes the picked colour
+    root.setProperty('--mark-fill', '#ffffff');
+  }
+  var mode = 'none'; // none | green | eraser
+
+  /* Green marker rectangles, stored per page as % geometry
+     {x, y, w, h} (top-left corner + size) on the stage, like the
+     sheets — so they follow the document through pan and zoom.
+     `greens` always points at the current page's own array. */
+  var greens = [];
+  var nextGreenId = 1;
+  /* Green marker opacity in %, adjustable from the settings slider.
+     84% is the default look. It is pushed into the --green-alpha
+     CSS variable, so moving the slider restyles every marker on
+     every page at once (markers are plain DOM rects, not baked
+     into the document). */
+  var greenOpacity = 84;
+  function applyGreenOpacity(){
+    document.documentElement.style.setProperty('--green-alpha', (greenOpacity / 100).toFixed(3));
+  }
+  /* Floating button opacity in %, adjustable from the settings
+     slider. Default 70%; 100% is the fully opaque look. Pushed into the
+     --btn-alpha CSS variable, so moving the slider restyles every
+     floating control at once. Only the background is made
+     translucent (via color-mix in CSS) — icons/labels stay solid.
+     This is a single custom-property change: the browser only
+     repaints the small button areas, no layout or document
+     re-render, so the cost is negligible. */
+  var btnOpacity = 70;
+  function applyBtnOpacity(){
+    document.documentElement.style.setProperty('--btn-alpha', (btnOpacity / 100).toFixed(3));
+  }
+  /* Warm-filter strength in %, adjustable from the テーマ
+     card's slider (「紙の温かみフィルター」). Default 20%.
+     Pushed into the --warm CSS variable; the stage-wide
+     filter in the stylesheet reads it, and only applies in
+     dark mode (the CSS gates it on data-theme), so this value
+     alone never tints anything in light mode. Like the other
+     sliders it is one custom-property change — no document
+     re-render. */
+  var warmStrength = 20;
+  function applyWarmth(){
+    document.documentElement.style.setProperty('--warm', (warmStrength / 100).toFixed(3));
+  }
+
+  /* ---------- theme （ライト / ダーク / システム） ----------
+     `themeMode` is what the user picked: 'light', 'dark', or
+     'system' — and 'system' is the default, so until the user
+     touches anything the app simply follows the device setting
+     (the head script has already put the matching data-theme on
+     <html> before first paint). applyTheme resolves the mode to
+     the effective appearance and stamps it as data-theme on
+     <html>; the whole palette hangs off that attribute in CSS.
+     Only UI chrome colours change — --mark / --mark-fill and the
+     sheet / green marker colours are not theme-dependent, so
+     印 and markers keep their exact colours in both themes.
+     The moon button in the drawer head toggles between light
+     and dark ONLY (it never selects 'system'): pressing it
+     while the system appearance is dark pins 'light', and vice
+     versa. The three-way picker lives at the top of the その他
+     settings card; both controls stay in sync through
+     applyTheme. While the mode is 'system', a device-level
+     switch (e.g. the phone's own dark mode schedule) re-applies
+     live via the media-query listener. Every actual flip of the
+     effective appearance — from either control or the device —
+     cross-fades smoothly (see the .theme-anim handling in
+     applyTheme and the matching CSS block). */
+  var themeMode = 'system';
+  var themeMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function effectiveTheme(){
+    if(themeMode === 'dark') return 'dark';
+    if(themeMode === 'light') return 'light';
+    return (themeMq && themeMq.matches) ? 'dark' : 'light';
+  }
+  var themeBtn = document.getElementById('themeBtn');
+  var themeAnimTimer = null;
+  function applyTheme(){
+    var eff = effectiveTheme();
+    var root = document.documentElement;
+    /* Smooth switching: only when the effective appearance
+       actually flips (not on the initial applyTheme at startup,
+       and not when the picker re-selects the appearance already
+       showing) the .theme-anim class goes on for the length of
+       the CSS cross-fade, so the whole UI eases between the
+       light and dark palettes like iOS does instead of snapping.
+       The class is taken off again afterwards so no element
+       keeps a colour transition it did not ask for. A flip that
+       lands mid-fade simply restarts the timer. */
+    if(root.getAttribute('data-theme') !== eff){
+      root.classList.add('theme-anim');
+      clearTimeout(themeAnimTimer);
+      themeAnimTimer = setTimeout(function(){ root.classList.remove('theme-anim'); }, 360);
+    }
+    root.setAttribute('data-theme', eff);
+    themeBtn.setAttribute('aria-pressed', String(eff === 'dark'));
+    themeBtn.setAttribute('aria-label', eff === 'dark' ? 'ライトモードに切り替える' : 'ダークモードに切り替える');
+    document.querySelectorAll('[data-theme-opt]').forEach(function(b){
+      var on = b.getAttribute('data-theme-opt') === themeMode;
+      b.classList.toggle('sel', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  function setThemeMode(m){
+    themeMode = m;
+    applyTheme();
+  }
+  themeBtn.addEventListener('click', function(){
+    setThemeMode(effectiveTheme() === 'dark' ? 'light' : 'dark');
+  });
+  document.querySelectorAll('[data-theme-opt]').forEach(function(b){
+    b.addEventListener('click', function(){ setThemeMode(b.getAttribute('data-theme-opt')); });
+  });
+  if(themeMq){
+    var onThemeMqChange = function(){ if(themeMode === 'system') applyTheme(); };
+    if(themeMq.addEventListener) themeMq.addEventListener('change', onThemeMqChange);
+    else if(themeMq.addListener) themeMq.addListener(onThemeMqChange);
+  }
+
+  /* ---------- undo (元に戻す) ----------
+     Snapshot-based history, capped at 30 entries as specified.
+     Each entry is a plain-data copy of everything an edit can
+     touch: every page's marks, green markers and sheets
+     (position / size / selection). Page files themselves are NOT
+     copied — only the small position data — so 30 entries cost
+     almost nothing. pushUndo() is called BEFORE a mutation (or,
+     for drags and slider sessions, the pre-drag snapshot is
+     pushed when the gesture ends / first changes). */
+  var UNDO_LIMIT = 30;
+  var undoStack = [];
+  function snapshotState(){
+    return {
+      pages: pages.map(function(p){
+        return {
+          page: p,
+          marks: (p.marks || []).map(function(m){ return { id: m.id, x: m.x, y: m.y }; }),
+          greens: (p.greens || []).map(function(g){ return { id: g.id, x: g.x, y: g.y, w: g.w, h: g.h }; }),
+          sheets: (p.sheets || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h }; }),
+          selectedSheetId: (p.selectedSheetId != null ? p.selectedSheetId : null)
+        };
+      }),
+      currentPageIdx: currentPageIdx,
+      /* in OFF (shared) mode the live sheets are the shared array,
+         not any page's array, so it is snapshotted alongside */
+      sharedSheets: (typeof sharedSheets !== 'undefined' && sharedSheets) ? cloneSheets(sharedSheets) : null,
+      sharedSelectedId: (typeof sharedSelectedId !== 'undefined' ? sharedSelectedId : null)
+    };
+  }
+  function updateUndoBtn(){
+    var b = document.getElementById('undoBtn');
+    if(b) b.disabled = undoStack.length === 0;
+  }
+  function pushUndoSnapshot(snap){
+    undoStack.push(snap || snapshotState());
+    while(undoStack.length > UNDO_LIMIT) undoStack.shift();
+    updateUndoBtn();
+  }
+  function pushUndo(){ pushUndoSnapshot(null); }
+  function clearUndo(){ undoStack.length = 0; updateUndoBtn(); }
+  function performUndo(){
+    if(!undoStack.length) return;
+    var snap = undoStack.pop();
+    // restore per-page marks / greens, keyed by the page object
+    // itself so a page reorder since the snapshot can't mix data
+    // between pages (pages added later keep their own data)
+    snap.pages.forEach(function(sp){
+      if(!sp.page) return;
+      sp.page.marks = sp.marks.map(function(m){ return { id: m.id, x: m.x, y: m.y }; });
+      sp.page.greens = sp.greens.map(function(g){ return { id: g.id, x: g.x, y: g.y, w: g.w, h: g.h }; });
+      sp.page.sheets = (sp.sheets || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h }; });
+      sp.page.selectedSheetId = sp.selectedSheetId;
+      // keep future sheet ids unique even after a restore
+      sp.page.sheets.forEach(function(s){ if(s.id >= nextId) nextId = s.id + 1; });
+    });
+    if(snap.sharedSheets){
+      sharedSheets = cloneSheets(snap.sharedSheets);
+      sharedSelectedId = snap.sharedSelectedId;
+      sharedSheets.forEach(function(s){ if(s.id >= nextId) nextId = s.id + 1; });
+    }
+    var cur = currentPage();
+    if(cur){
+      marks = cur.marks || []; greens = cur.greens || [];
+      if(!sheetPerPage && sharedSheets){
+        sheets = sharedSheets;
+        selectedId = (sharedSelectedId != null ? sharedSelectedId : null);
+      } else {
+        sheets = cur.sheets || [];
+        selectedId = (cur.selectedSheetId != null ? cur.selectedSheetId : null);
+      }
+    }
+    marks.forEach(function(m){ if(m.id >= nextMarkId) nextMarkId = m.id + 1; });
+    greens.forEach(function(g){ if(g.id >= nextGreenId) nextGreenId = g.id + 1; });
+    if(selectedId !== null && !sheets.some(function(s){ return s.id === selectedId; })){
+      selectedId = sheets.length ? sheets[sheets.length - 1].id : null;
+      if(cur) cur.selectedSheetId = selectedId;
+      if(!sheetPerPage) sharedSelectedId = selectedId;
+    }
+    renderSheets();
+    renderMarks();
+    renderGreens();
+    syncSizeControls();
+    updateUndoBtn();
+    toast('元に戻しました。');
+  }
+  document.getElementById('undoBtn').addEventListener('click', performUndo);
+  document.addEventListener('keydown', function(e){
+    if((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')){
+      if(e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      e.preventDefault();
+      performUndo();
+    }
+  });
+  function renderGreens(){
+    var olds = stage.querySelectorAll('.green-rect:not(.preview)');
+    for(var i=0;i<olds.length;i++) olds[i].remove();
+    // keep the rects underneath the sheets in painting order so the
+    // red film blends over them (see the .green-rect CSS note)
+    var firstSheet = stage.querySelector('.sheet');
+    greens.forEach(function(g){
+      var el = document.createElement('div');
+      el.className = 'green-rect';
+      el.dataset.id = g.id;
+      el.style.left = g.x + '%';
+      el.style.top = g.y + '%';
+      el.style.width = g.w + '%';
+      el.style.height = g.h + '%';
+      if(firstSheet) stage.insertBefore(el, firstSheet);
+      else stage.appendChild(el);
+    });
+  }
+  function markSizePx(){ return Math.max(6, Math.round(MARK_BASE * markSizePct / 100)); }
+  function renderMarks(){
+    var olds = stage.querySelectorAll('.mark');
+    for(var i=0;i<olds.length;i++) olds[i].remove();
+    var px = markSizePx();
+    marks.forEach(function(m){
+      var el = document.createElement('div');
+      el.className = 'mark';
+      el.dataset.id = m.id;
+      el.style.left = m.x + '%';
+      el.style.top = m.y + '%';
+      el.style.width = px + 'px';
+      el.style.height = px + 'px';
+      // ring thickness scales with the mark (about 26% of the
+      // diameter, up from a fixed 3px): the coloured ring takes
+      // up more of the circle and the white centre is smaller
+      el.style.borderWidth = Math.max(2, px * 0.26) + 'px';
+      stage.appendChild(el);
+    });
+  }
+  function clearMarks(){
+    if(!marks.length) return;
+    pushUndo();
+    // clear in place: `marks` points at the current page's own
+    // array, so reassigning would detach it from that page
+    marks.length = 0;
+    renderMarks();
+  }
+
+  var greenModeBtn = document.getElementById('greenModeBtn');
+  function setMode(next){
+    mode = (mode === next) ? 'none' : next;
+    /* the green marker and the eraser are exclusive modes: turning
+       the marker on stands the eraser down */
+    if(mode === 'green' && eraserState > 0) setEraserState(0);
+    greenModeBtn.classList.toggle('active', mode === 'green');
+    greenModeBtn.setAttribute('aria-pressed', String(mode === 'green'));
+    document.body.classList.toggle('mode-green', mode === 'green');
+    /* no toast on entering green mode — the user asked for the
+       explanation line under the screen to go away; the button
+       turning green already shows the mode is on */
+  }
+  greenModeBtn.addEventListener('click', function(){ setMode('green'); });
+
+  /* ---------- object eraser (オブジェクト消しゴム) ----------
+     The eraser button under the green marker button cycles four
+     states, one per press, looping:
+       0 = off, 1 = marks （印） only, 2 = green markers only,
+       3 = both, then back to 0.
+     While it is on, touching the document erases the objects
+     under the finger — a tap erases one, and dragging （なぞる）
+     sweeps up everything along the path: a mark is removed on
+     its own, and a green marker is removed as one whole
+     rectangle. Each stroke records one undo snapshot first, so
+     「元に戻す」 brings back everything the stroke erased.
+     The modes are exclusive with the green marker mode, like the
+     marker button stands the eraser down and vice versa. */
+  var eraserBtn = document.getElementById('eraserBtn');
+  var eraserState = 0; // 0 off | 1 marks | 2 greens | 3 both
+  var ERASER_NAMES = ['オフ', '印のみ', '緑マーカーのみ', '印と緑マーカー'];
+  function eraserCanMarks(){ return eraserState === 1 || eraserState === 3; }
+  function eraserCanGreens(){ return eraserState === 2 || eraserState === 3; }
+  function setEraserState(n){
+    eraserState = n;
+    if(n > 0){
+      if(mode === 'green'){
+        greenModeBtn.classList.remove('active');
+        greenModeBtn.setAttribute('aria-pressed', 'false');
+        document.body.classList.remove('mode-green');
+      }
+      mode = 'eraser';
+    } else if(mode === 'eraser'){
+      mode = 'none';
+    }
+    document.body.classList.toggle('mode-eraser', n > 0);
+    eraserBtn.dataset.state = String(n);
+    eraserBtn.classList.toggle('active', n > 0);
+    eraserBtn.setAttribute('aria-pressed', String(n > 0));
+    eraserBtn.setAttribute('aria-label',
+      '消しゴム（現在：' + ERASER_NAMES[n] + '）。押すたびに消せる対象が切り替わります');
+  }
+  eraserBtn.addEventListener('click', function(){
+    var n = (eraserState + 1) % 4;
+    setEraserState(n);
+    /* the toast names the new target each press: with four states
+       on one button, the button's dots alone are easy to misread */
+    toast(n === 0 ? '消しゴムをオフにしました。'
+                  : '消しゴム（' + ERASER_NAMES[n] + '）になりました。');
+  });
+  /* Erase whatever the current eraser state allows at a client
+     point. Marks are painted above the green rects, so a mark in
+     reach wins over a marker underneath it; the marker can then
+     be erased with the next pass. findMarkIndexAt is a function
+     declaration from the double-tap section below (hoisted).
+     Undo is batched per stroke: pushEraserUndo records the
+     pre-stroke state only for the first object a stroke erases,
+     so one なぞり drag is a single 「元に戻す」, not one per
+     object it swept up. */
+  function pushEraserUndo(){
+    if(eraserStroke && eraserStroke.undoPushed) return;
+    pushUndo();
+    if(eraserStroke) eraserStroke.undoPushed = true;
+  }
+  function eraseAt(cx, cy){
+    if(eraserCanMarks()){
+      var idx = findMarkIndexAt(cx, cy);
+      if(idx >= 0){
+        pushEraserUndo();
+        marks.splice(idx, 1);
+        renderMarks();
+        toast('印を消しました。');
+        return true;
+      }
+    }
+    if(eraserCanGreens()){
+      var r = stage.getBoundingClientRect();
+      var fx = (cx - r.left) / r.width * 100;
+      var fy = (cy - r.top) / r.height * 100;
+      for(var i = greens.length - 1; i >= 0; i--){
+        var g = greens[i];
+        if(fx >= g.x && fx <= g.x + g.w && fy >= g.y && fy <= g.y + g.h){
+          pushEraserUndo();
+          greens.splice(i, 1);
+          renderGreens();
+          toast('緑マーカーを消しました。');
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /* ---------- focus (information-reduction) mode ----------
+     The "i" button under the menu button toggles a
+     body class that hides every floating control except the page
+     switching and the "i" button itself (see the CSS). Turning it
+     ON also closes any open panel and stands the green marker
+     mode down, so a hidden mode can't keep drawing invisibly.
+     No toast on toggling — an explanation popping up would break
+     the concentration the mode exists for — and the button keeps
+     its normal colour; the CSS slides it up to the top-right
+     corner while the mode is on instead. */
+  var focusBtn = document.getElementById('focusBtn');
+  var focusMode = false;
+  function setFocusMode(on){
+    focusMode = on;
+    document.body.classList.toggle('focus', on);
+    focusBtn.setAttribute('aria-pressed', String(on));
+    if(on){
+      setDrawer(false);
+      setPagesPanel(false);
+      if(mode === 'green') setMode('green'); // toggle back off
+      if(eraserState > 0) setEraserState(0); // a hidden eraser must not keep erasing
+    }
+  }
+  focusBtn.addEventListener('click', function(){ setFocusMode(!focusMode); });
+  document.getElementById('markSizeRange').addEventListener('input', function(){
+    markSizePct = parseFloat(this.value);
+    document.getElementById('markSizeOut').textContent = this.value + '%';
+    renderMarks();
+  });
+  document.getElementById('markHueRange').addEventListener('input', function(){
+    markHue = parseFloat(this.value);
+    applyMarkColor();
+  });
+  document.getElementById('greenAlphaRange').addEventListener('input', function(){
+    greenOpacity = parseFloat(this.value);
+    document.getElementById('greenAlphaOut').textContent = this.value + '%';
+    applyGreenOpacity();
+  });
+  document.getElementById('btnAlphaRange').addEventListener('input', function(){
+    btnOpacity = parseFloat(this.value);
+    document.getElementById('btnAlphaOut').textContent = this.value + '%';
+    applyBtnOpacity();
+  });
+  document.getElementById('warmRange').addEventListener('input', function(){
+    warmStrength = parseFloat(this.value);
+    document.getElementById('warmOut').textContent = this.value + '%';
+    applyWarmth();
+  });
+
+  /* ---------- green marker drawing ----------
+     The tapped point becomes one corner of the rectangle; while
+     the finger stays down and drags, the finger's current position
+     is the diagonally opposite corner, so the rectangle grows (or
+     flips) to follow it exactly. Releasing commits the rectangle
+     to the current page. A plain tap with no real drag draws
+     nothing. One finger in this mode never pans the document —
+     the pan handler below stands down while mode is 'green'. */
+  var greenDrag = null; // {id, sx, sy, el}
+  function stagePoint(cx, cy){
+    var r = stage.getBoundingClientRect();
+    return {
+      x: Math.min(100, Math.max(0, (cx - r.left) / r.width * 100)),
+      y: Math.min(100, Math.max(0, (cy - r.top) / r.height * 100)),
+      inside: cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom
+    };
+  }
+  function greenRectFromDrag(cx, cy){
+    var p = stagePoint(cx, cy);
+    return {
+      x: Math.min(greenDrag.sx, p.x), y: Math.min(greenDrag.sy, p.y),
+      w: Math.abs(p.x - greenDrag.sx), h: Math.abs(p.y - greenDrag.sy)
+    };
+  }
+  function paintGreenPreview(rect){
+    greenDrag.el.style.left = rect.x + '%';
+    greenDrag.el.style.top = rect.y + '%';
+    greenDrag.el.style.width = rect.w + '%';
+    greenDrag.el.style.height = rect.h + '%';
+  }
+  function cancelGreenDrag(){
+    if(greenDrag && greenDrag.el) greenDrag.el.remove();
+    greenDrag = null;
+  }
+  scroll.addEventListener('pointerdown', function(ev){
+    if(overlayOpen) return; // menu open: document is inert
+    if(mode !== 'green' || greenDrag) return;
+    if(ev.pointerType === 'mouse' && ev.button !== 0) return;
+    var p = stagePoint(ev.clientX, ev.clientY);
+    if(!p.inside) return;
+    var el = document.createElement('div');
+    el.className = 'green-rect preview';
+    // preview runs at ~76% of the chosen opacity so it reads a
+    // touch lighter than the marker it will become on release
+    el.style.background = 'rgba(0,66,26,' + (greenOpacity / 100 * 0.76).toFixed(3) + ')';
+    stage.appendChild(el);
+    greenDrag = { id: ev.pointerId, sx: p.x, sy: p.y, el: el };
+    paintGreenPreview({ x: p.x, y: p.y, w: 0, h: 0 });
+  });
+  window.addEventListener('pointermove', function(ev){
+    if(!greenDrag || ev.pointerId !== greenDrag.id) return;
+    if(typeof pointers !== 'undefined' && pointers.size > 1){ cancelGreenDrag(); return; }
+    paintGreenPreview(greenRectFromDrag(ev.clientX, ev.clientY));
+  });
+  window.addEventListener('pointerup', function(ev){
+    if(!greenDrag || ev.pointerId !== greenDrag.id) return;
+    var rect = greenRectFromDrag(ev.clientX, ev.clientY);
+    var el = greenDrag.el;
+    greenDrag = null;
+    el.remove();
+    // ignore accidental taps / micro-drags: the rectangle needs a
+    // real size on screen (about 14 x 10 px) to become a marker
+    var sr = stage.getBoundingClientRect();
+    if(rect.w / 100 * sr.width < 14 || rect.h / 100 * sr.height < 10) return;
+    pushUndo();
+    greens.push({ id: nextGreenId++, x: rect.x, y: rect.y, w: rect.w, h: rect.h });
+    renderGreens();
+  });
+  window.addEventListener('pointercancel', function(ev){
+    if(greenDrag && ev.pointerId === greenDrag.id) cancelGreenDrag();
+  });
+
+  /* ---------- double-click / double-tap: mode-dependent ----------
+     What a double-tap (touch) / double-click (mouse) does depends
+     on the current mode:
+     - Green marker mode ON: a double-tap on a green marker deletes
+       that marker. This is the ONLY mode where a double-tap can
+       delete a marker — in normal mode a double-tap must never
+       delete one, so an accidental double-tap while studying can't
+       erase a marker by mistake.
+     - Normal mode (green marker mode OFF): a double-tap stamps a
+       mark (印), and double-tapping an existing mark removes it.
+     All hit tests are pure stage geometry, so they work over
+     sheets too. Topmost (last drawn) green marker wins when
+     markers overlap. */
+  var lastDblHandled = null; // {x, y, t} of the latest handled double-tap
+  function removeGreenAt(cx, cy){
+    var r = stage.getBoundingClientRect();
+    var fx = (cx - r.left) / r.width * 100;
+    var fy = (cy - r.top) / r.height * 100;
+    for(var i = greens.length - 1; i >= 0; i--){
+      var g = greens[i];
+      if(fx >= g.x && fx <= g.x + g.w && fy >= g.y && fy <= g.y + g.h){
+        pushUndo();
+        greens.splice(i, 1);
+        renderGreens();
+        toast('緑マーカーを消しました。');
+        return true;
+      }
+    }
+    return false;
+  }
+  /* index of the mark nearest to a client point, within a
+     generous finger-sized reach, or -1 when no mark is close */
+  function findMarkIndexAt(cx, cy){
+    var r = stage.getBoundingClientRect();
+    var best = -1, bestD = Math.max(26, markSizePx() * 0.9);
+    marks.forEach(function(m, i){
+      var mx = r.left + m.x / 100 * r.width;
+      var my = r.top + m.y / 100 * r.height;
+      var ddx = cx - mx, ddy = cy - my;
+      var d = Math.sqrt(ddx * ddx + ddy * ddy);
+      if(d < bestD){ bestD = d; best = i; }
+    });
+    return best;
+  }
+  function addMarkAt(cx, cy){
+    var r = stage.getBoundingClientRect();
+    var fx = (cx - r.left) / r.width * 100;
+    var fy = (cy - r.top) / r.height * 100;
+    if(fx < 0 || fx > 100 || fy < 0 || fy > 100) return false; // off the page
+    marks.push({ id: nextMarkId++, x: fx, y: fy });
+    renderMarks();
+    return true;
+  }
+  /* Toggle one mark at a point: remove the nearest mark when one
+     is there, stamp a new one when there isn't. */
+  function toggleMarkAt(cx, cy){
+    var idx = findMarkIndexAt(cx, cy);
+    if(idx >= 0){ pushUndo(); marks.splice(idx, 1); renderMarks(); return true; }
+    // only record history when the stamp will actually land on the page
+    var r = stage.getBoundingClientRect();
+    var fx = (cx - r.left) / r.width * 100;
+    var fy = (cy - r.top) / r.height * 100;
+    if(fx < 0 || fx > 100 || fy < 0 || fy > 100) return false;
+    pushUndo();
+    return addMarkAt(cx, cy);
+  }
+  function handleDoubleTap(cx, cy){
+    if(mode === 'eraser'){
+      /* erasing happens on eraser strokes — taps and なぞり drags
+         (see the eraser stroke tracker below); a double-tap must
+         not ALSO stamp a mark or delete a marker through the
+         paths below */
+      return false;
+    }
+    if(mode === 'green'){
+      /* marker deletion by double-tap is exclusive to this mode */
+      return removeGreenAt(cx, cy);
+    }
+    /* normal mode (mode === 'none'): stamp / unstamp a mark, and
+       never touch green markers */
+    return toggleMarkAt(cx, cy);
+  }
+  scroll.addEventListener('dblclick', function(ev){
+    if(overlayOpen) return; // menu open: document is inert
+    ev.preventDefault();
+    /* a mouse double-click also passes through the touch double-tap
+       detector below (two quick pointerups), which may already have
+       handled it — don't let this second event undo that action
+       (deleting the marker underneath, or toggling the mark back) */
+    if(lastDblHandled && Date.now() - lastDblHandled.t < 600){
+      var ddx = ev.clientX - lastDblHandled.x, ddy = ev.clientY - lastDblHandled.y;
+      if(ddx * ddx + ddy * ddy <= 2304){ lastDblHandled = null; return; }
+    }
+    handleDoubleTap(ev.clientX, ev.clientY);
+  });
+  /* touch double-tap: two quick, barely-moving taps close together.
+     Tracked on its own pointer stream, so it fires in green mode
+     (where a lone tap draws nothing) and in normal mode alike.
+     A tap that starts a pinch or a real drag never counts, so
+     zooming and panning stay untouched. */
+  var dtDown = null, dtLast = null;
+  scroll.addEventListener('pointerdown', function(ev){
+    if(overlayOpen) return; // menu open: document is inert
+    dtDown = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: Date.now() };
+  });
+  window.addEventListener('pointermove', function(ev){
+    if(dtDown && ev.pointerId === dtDown.id){
+      var ddx = ev.clientX - dtDown.x, ddy = ev.clientY - dtDown.y;
+      if(ddx * ddx + ddy * ddy > 144) dtDown = null; // drag, not a tap
+    }
+  });
+  window.addEventListener('pointerup', function(ev){
+    if(!dtDown || ev.pointerId !== dtDown.id) return;
+    var down = dtDown; dtDown = null;
+    if(Date.now() - down.t > 400) { dtLast = null; return; }
+    if(pointers.size > 1) { dtLast = null; return; } // part of a pinch (the lifting finger is still counted here)
+    var now = Date.now();
+    if(dtLast){
+      var tdx = ev.clientX - dtLast.x, tdy = ev.clientY - dtLast.y;
+      if(now - dtLast.t <= 350 && tdx * tdx + tdy * tdy <= 2304){
+        dtLast = null;
+        if(handleDoubleTap(ev.clientX, ev.clientY)){
+          lastDblHandled = { x: ev.clientX, y: ev.clientY, t: now };
+        }
+        return;
+      }
+    }
+    dtLast = { x: ev.clientX, y: ev.clientY, t: now };
+  });
+  window.addEventListener('pointercancel', function(){ dtDown = null; dtLast = null; });
+
+  /* ---------- eraser strokes (tap & なぞり drag) ----------
+     In eraser mode the finger erases as it goes: pressing down
+     erases the object under the finger (so a plain tap erases
+     exactly one object), and dragging sweeps the eraser along
+     the path, erasing every allowed object it passes over. The
+     move handler interpolates between the last point and the
+     current one in ~10px steps, so even a fast swipe leaves no
+     gaps. One finger in this mode never pans (the pan handler
+     stands down, like green marker mode); a second finger
+     cancels the stroke, so starting a pinch never erases.
+     Everything one stroke sweeps up shares a single undo entry
+     (see pushEraserUndo above). `eraserStroke` is also cleared
+     by cancelStageGestures when a menu / panel opens mid-touch. */
+  var eraserStroke = null; // {id, lx, ly, undoPushed}
+  scroll.addEventListener('pointerdown', function(ev){
+    if(overlayOpen) return; // menu open: document is inert
+    if(mode !== 'eraser') return;
+    if(eraserStroke){ eraserStroke = null; return; } // second finger: a pinch, not a stroke
+    if(ev.pointerType === 'mouse' && ev.button !== 0) return;
+    eraserStroke = { id: ev.pointerId, lx: ev.clientX, ly: ev.clientY, undoPushed: false };
+    eraseAt(ev.clientX, ev.clientY);
+  });
+  window.addEventListener('pointermove', function(ev){
+    if(!eraserStroke || ev.pointerId !== eraserStroke.id) return;
+    if(pointers.size > 1){ eraserStroke = null; return; } // a pinch started mid-stroke
+    var sdx = ev.clientX - eraserStroke.lx, sdy = ev.clientY - eraserStroke.ly;
+    var dist = Math.sqrt(sdx * sdx + sdy * sdy);
+    var steps = Math.max(1, Math.ceil(dist / 10));
+    for(var i = 1; i <= steps; i++){
+      eraseAt(eraserStroke.lx + sdx * i / steps, eraserStroke.ly + sdy * i / steps);
+    }
+    eraserStroke.lx = ev.clientX; eraserStroke.ly = ev.clientY;
+  });
+  window.addEventListener('pointerup', function(ev){
+    if(eraserStroke && ev.pointerId === eraserStroke.id) eraserStroke = null;
+  });
+  window.addEventListener('pointercancel', function(){ eraserStroke = null; });
+
+  /* ---------- controls ---------- */
+  document.getElementById('widthRange').addEventListener('input', function(){
+    var s = getSelected(); if(!s) return;
+    // one undo entry per slider session, not per input tick
+    if(!this._undoPushed){ pushUndo(); this._undoPushed = true; }
+    s.w = parseFloat(this.value);
+    document.getElementById('widthOut').textContent = Math.round(s.w) + '%';
+    renderSheets();
+  });
+  document.getElementById('widthRange').addEventListener('change', function(){ this._undoPushed = false; });
+  document.getElementById('heightRange').addEventListener('input', function(){
+    var s = getSelected(); if(!s) return;
+    if(!this._undoPushed){ pushUndo(); this._undoPushed = true; }
+    s.h = parseFloat(this.value);
+    document.getElementById('heightOut').textContent = Math.round(s.h) + '%';
+    renderSheets();
+  });
+  document.getElementById('heightRange').addEventListener('change', function(){ this._undoPushed = false; });
+  document.getElementById('alphaRange').addEventListener('input', function(){
+    density = parseFloat(this.value);
+    document.getElementById('alphaOut').textContent = this.value + '%';
+    renderSheets();
+  });
+  document.querySelectorAll('[data-preset]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var s = getSelected(); if(!s){ pushUndo(); addSheet(4, 10, 92, 40); return; }
+      pushUndo();
+      var p = b.dataset.preset;
+      if(p === 'full'){ s.x = 0; s.y = 0; s.w = 100; s.h = 100; }
+      if(p === 'half'){ s.w = 92; s.h = 46; s.x = Math.min(s.x, 8); s.y = Math.min(s.y, 54); }
+      if(p === 'small'){ s.w = 46; s.h = 20; s.x = Math.min(s.x, 54); s.y = Math.min(s.y, 80); }
+      renderSheets(); syncSizeControls();
+    });
+  });
+  document.getElementById('addSheet').addEventListener('click', function(){
+    if(sheets.length >= 6){ addSheet(15, 37, 70, 26); return; } // addSheet shows the limit toast
+    pushUndo();
+    var s = addSheet(15, 37, 70, 26);
+    if(s) toast('シートを追加しました。ドラッグで場所を合わせてください。');
+  });
+  document.getElementById('delSheet').addEventListener('click', function(){
+    var s = getSelected(); if(!s) return;
+    pushUndo();
+    sheets = sheets.filter(function(x){ return x.id !== s.id; });
+    selectedId = sheets.length ? sheets[sheets.length-1].id : null;
+    /* the filter created a new array: hand it back to its owner so
+       the deletion sticks — the shared array in OFF mode, the
+       current page (and only that page) in ON mode */
+    if(!sheetPerPage){
+      sharedSheets = sheets; sharedSelectedId = selectedId;
+    } else {
+      var cpDel = currentPage();
+      if(cpDel){ cpDel.sheets = sheets; cpDel.selectedSheetId = selectedId; }
+    }
+    renderSheets(); syncSizeControls();
+  });
+
+  /* ---------- per-page sheet saving toggle ----------
+     Default ON (per-page). ON → OFF: the sheets of the page open
+     right now are cloned into the shared array and become the
+     base for every page — no page's own array is touched, and no
+     work is done for pages that are never opened, so the switch
+     itself is cheap however many pages there are. OFF → ON: the
+     shared array is copied into every page (a fresh clone per
+     page, so they can diverge again from there) and per-page
+     saving resumes. */
+  var sheetPerPageToggle = document.getElementById('sheetPerPageToggle');
+  function setSheetPerPage(on){
+    if(sheetPerPage === on){
+      sheetPerPageToggle.setAttribute('aria-checked', String(on));
+      return;
+    }
+    if(!on){
+      sharedSheets = cloneSheets(sheets);
+      sharedSelectedId = selectedId;
+      sheetPerPage = false;
+      sheets = sharedSheets;
+      selectedId = sharedSelectedId;
+    } else {
+      if(sharedSheets){
+        var baseSel = sharedSelectedId;
+        pages.forEach(function(pg){
+          pg.sheets = cloneSheets(sharedSheets);
+          pg.selectedSheetId = baseSel;
+        });
+      }
+      sheetPerPage = true;
+      sharedSheets = null;
+      sharedSelectedId = null;
+      var cpOn = currentPage();
+      if(cpOn){
+        sheets = cpOn.sheets || [];
+        selectedId = (cpOn.selectedSheetId != null && sheets.some(function(s){ return s.id === cpOn.selectedSheetId; }))
+          ? cpOn.selectedSheetId
+          : (sheets.length ? sheets[sheets.length - 1].id : null);
+      }
+    }
+    sheetPerPageToggle.setAttribute('aria-checked', String(on));
+    renderSheets();
+    syncSizeControls();
+    /* no toast here: the user asked for the explanation shown
+       when sheet-position saving changes to go away — the
+       toggle's own position is the feedback */
+  }
+  sheetPerPageToggle.addEventListener('click', function(){
+    setSheetPerPage(!(sheetPerPageToggle.getAttribute('aria-checked') === 'true'));
+  });
+
+  var toggle = document.getElementById('sheetToggle');
+  toggle.addEventListener('click', function(){
+    var on = toggle.getAttribute('aria-checked') === 'true';
+    toggle.setAttribute('aria-checked', String(!on));
+    document.body.classList.toggle('sheets-off', on);
+  });
+
+  /* ---------- dotted backdrop toggle ----------
+     Default ON: the stage backdrop shows the notebook-style
+     dot grid (pure CSS on .stage-scroll). OFF puts .no-dots
+     on <body>, which drops the background image and leaves
+     the backdrop a plain colour again. */
+  var dotToggle = document.getElementById('dotBgToggle');
+  dotToggle.addEventListener('click', function(){
+    var on = dotToggle.getAttribute('aria-checked') === 'true';
+    dotToggle.setAttribute('aria-checked', String(!on));
+    document.body.classList.toggle('no-dots', on);
+  });
+
+  /* ---------- peek (eye) button visibility toggle ----------
+     Default ON: the floating eye button (bottom-left) shows.
+     OFF puts .hide-peek on <body>, which display:none's the
+     button — for users who only ever cover answers with the
+     sheet and never peek. Purely a display setting: the peek
+     behaviour itself is untouched, and focus mode's temporary
+     fade of the button is a separate mechanism. */
+  var peekToggle = document.getElementById('peekToggle');
+  peekToggle.addEventListener('click', function(){
+    var on = peekToggle.getAttribute('aria-checked') === 'true';
+    peekToggle.setAttribute('aria-checked', String(!on));
+    document.body.classList.toggle('hide-peek', on);
+  });
+
+  /* ---------- confirmation dialog （はい／いいえ） ----------
+     One shared in-page dialog for every destructive action
+     (the sandboxed page has no native confirmation). askYesNo
+     stores the 「はい」 callback; 「いいえ」, a tap on the dimmed
+     area, or Escape simply closes it and nothing happens. */
+  var confirmBackdrop = document.getElementById('confirmBackdrop');
+  var yesNoCb = null;
+  function askYesNo(msg, onYes){
+    document.getElementById('confirmMsg').textContent = msg;
+    yesNoCb = onYes;
+    confirmBackdrop.hidden = false;
+    // reflow once unhidden, so the slide-in transition still
+    // runs from the off-screen position
+    void confirmBackdrop.offsetWidth;
+    confirmBackdrop.classList.add('show');
+  }
+  function closeYesNo(){
+    confirmBackdrop.classList.remove('show');
+    confirmBackdrop.hidden = true;
+    yesNoCb = null;
+  }
+  function yesNoIsOpen(){ return confirmBackdrop.classList.contains('show'); }
+  document.getElementById('confirmYes').addEventListener('click', function(){
+    var cb = yesNoCb;
+    closeYesNo();
+    if(cb) cb();
+  });
+  document.getElementById('confirmNo').addEventListener('click', closeYesNo);
+  confirmBackdrop.addEventListener('click', function(e){
+    if(e.target === confirmBackdrop) closeYesNo();
+  });
+
+  /* ---------- clear all marks / green markers ----------
+     The two danger buttons at the bottom of the マーカーと印
+     settings card. "すべて" means every page, not just the one
+     on screen — the confirmation message says so, with the
+     count, before anything is touched. Clearing empties each
+     page's array in place (the globals `marks` / `greens` point
+     at the current page's arrays, so identity must be kept),
+     and one undo snapshot is recorded first, so a mistaken tap
+     on 「はい」 is fully recoverable with 「元に戻す」. */
+  document.getElementById('clearMarksBtn').addEventListener('click', function(){
+    var total = 0;
+    pages.forEach(function(p){ total += (p.marks || []).length; });
+    if(!total){ toast('消す印がありません。'); return; }
+    askYesNo('すべてのページの印（' + total + '個）を消しますか？', function(){
+      pushUndo();
+      pages.forEach(function(p){ if(p.marks) p.marks.length = 0; });
+      renderMarks();
+      toast('すべての印を消しました。');
+    });
+  });
+  document.getElementById('clearGreensBtn').addEventListener('click', function(){
+    var total = 0;
+    pages.forEach(function(p){ total += (p.greens || []).length; });
+    if(!total){ toast('消す緑マーカーがありません。'); return; }
+    askYesNo('すべてのページの緑マーカー（' + total + '個）を消しますか？', function(){
+      pushUndo();
+      pages.forEach(function(p){ if(p.greens) p.greens.length = 0; });
+      renderGreens();
+      toast('すべての緑マーカーを消しました。');
+    });
+  });
+
+  /* ---------- reset all settings to defaults ----------
+     Restores every control in the settings view to the value it
+     shipped with: sheets shown, the selected
+     sheet back to the default 60% × 30%, density 100%, mark size 100%, mark colour
+     back to the original blue (hue 216), green marker opacity
+     84%, button opacity 70%, per-page sheet saving ON (via
+     setSheetPerPage, so switching back from OFF copies the shared
+     sheets into every page exactly like toggling it by hand),
+     the dotted backdrop back ON,
+     the warm filter back to 20%, the peek (eye) button back
+     to shown,
+     and the theme back to its default システムの設定に合わせる.
+     The sheet-size part goes through the undo history like the
+     size sliders and presets do. Like the clear-all buttons
+     above, it asks はい／いいえ first. */
+  function doResetSettings(){
+    var s = getSelected();
+    if(s){
+      pushUndo();
+      s.w = 60; s.h = 30;
+    }
+    toggle.setAttribute('aria-checked', 'true');
+    document.body.classList.remove('sheets-off');
+    density = 100;
+    document.getElementById('alphaRange').value = 100;
+    document.getElementById('alphaOut').textContent = '100%';
+    renderSheets();
+    syncSizeControls();
+    markSizePct = 100;
+    document.getElementById('markSizeRange').value = 100;
+    document.getElementById('markSizeOut').textContent = '100%';
+    renderMarks();
+    markHue = 216;
+    document.getElementById('markHueRange').value = 216;
+    applyMarkColor();
+    greenOpacity = 84;
+    document.getElementById('greenAlphaRange').value = 84;
+    document.getElementById('greenAlphaOut').textContent = '84%';
+    applyGreenOpacity();
+    btnOpacity = 70;
+    document.getElementById('btnAlphaRange').value = 70;
+    document.getElementById('btnAlphaOut').textContent = '70%';
+    applyBtnOpacity();
+    setSheetPerPage(true);
+    dotToggle.setAttribute('aria-checked', 'true');
+    document.body.classList.remove('no-dots');
+    warmStrength = 20;
+    document.getElementById('warmRange').value = 20;
+    document.getElementById('warmOut').textContent = '20%';
+    applyWarmth();
+    peekToggle.setAttribute('aria-checked', 'true');
+    document.body.classList.remove('hide-peek');
+    setThemeMode('system');
+    toast('設定をすべてデフォルトに戻しました。');
+  }
+  document.getElementById('resetSettingsBtn').addEventListener('click', function(){
+    askYesNo('すべての設定をデフォルトに戻しますか？', doResetSettings);
+  });
+
+  var peek = document.getElementById('peekBtn');
+  function peekOn(e){ e.preventDefault(); document.body.classList.add('peek'); }
+  function peekOff(){ document.body.classList.remove('peek'); }
+  peek.addEventListener('pointerdown', peekOn);
+  peek.addEventListener('pointerup', peekOff);
+  peek.addEventListener('pointerleave', peekOff);
+  peek.addEventListener('pointercancel', peekOff);
+  peek.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+
+  /* ---------- drawer ---------- */
+  var drawer = document.getElementById('drawer');
+  var backdrop = document.getElementById('backdrop');
+  var menuBtn = document.getElementById('menuBtn');
+  function setDrawer(open){
+    drawer.classList.toggle('open', open);
+    backdrop.classList.toggle('show', open);
+    drawer.setAttribute('aria-hidden', String(!open));
+    menuBtn.setAttribute('aria-expanded', String(open));
+    // every opening starts on the menu list, so the five entries
+    // are always the first thing the hamburger shows
+    if(open) showDrawerView(null);
+    syncOverlayLock();
+  }
+  menuBtn.addEventListener('click', function(){ setDrawer(true); });
+  /* lock the stage from the press itself, not from the click:
+     on iPhone the first swipe after tapping this button could
+     otherwise still reach the sheet (see engageOverlayLock in
+     the overlay-lock section) */
+  menuBtn.addEventListener('pointerdown', function(){ engageOverlayLock(); });
+  document.getElementById('drawerClose').addEventListener('click', function(){ setDrawer(false); });
+  backdrop.addEventListener('click', function(){ setDrawer(false); });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape'){
+      // an open confirmation closes on its own first; the drawer
+      // stays as it is
+      if(yesNoIsOpen()){ closeYesNo(); return; }
+      setDrawer(false); setPagesPanel(false);
+    }
+  });
+
+  /* ---------- drawer menu navigation ----------
+     The drawer body is either the menu list (name = null) or one
+     section "view" （ファイル / 書き出し / ページ管理 / 設定 /
+     使い方）; the header title follows the view and a back button
+     appears in section views. ページ管理 is an ordinary view like
+     the rest — it used to open a separate side panel instead,
+     whose extra slide-in motion set it apart from the others. */
+  var menuList = document.getElementById('menuList');
+  var drawerTitle = document.getElementById('drawerTitle');
+  var drawerBack = document.getElementById('drawerBack');
+  var drawerViews = {
+    file: document.getElementById('view-file'),
+    export: document.getElementById('view-export'),
+    pages: document.getElementById('view-pages'),
+    settings: document.getElementById('view-settings'),
+    help: document.getElementById('view-help')
+  };
+  var DRAWER_VIEW_TITLES = { file: 'ファイル', export: '書き出し', pages: 'ページ管理', settings: '設定', help: '使い方' };
+  function showDrawerView(name){
+    menuList.hidden = !!name;
+    Object.keys(drawerViews).forEach(function(k){ drawerViews[k].hidden = k !== name; });
+    drawerBack.hidden = !name;
+    drawerTitle.textContent = name ? DRAWER_VIEW_TITLES[name] : 'メニュー';
+    drawer.scrollTop = 0;
+  }
+  menuList.querySelectorAll('[data-view]').forEach(function(b){
+    b.addEventListener('click', function(){ showDrawerView(b.dataset.view); });
+  });
+  drawerBack.addEventListener('click', function(){ showDrawerView(null); });
+
+  /* ---------- zoom (buttons + pinch) + pan ---------- */
+  var zoom = 100;
+  var ZOOM_MIN = 20, ZOOM_MAX = 300;
+  /* Pan offsets: px position of the stage's top-left corner inside the
+     viewport. The viewport never scrolls natively any more; these
+     offsets are the single source of truth for where the document sits,
+     so a zoom can anchor on ANY point — including near the edges,
+     where scroll offsets used to clamp and the anchor drifted away. */
+  var panX = 0, panY = 0;
+  function clampPan(){
+    var vw = scroll.clientWidth, vh = scroll.clientHeight;
+    var w = stage.offsetWidth, h = stage.offsetHeight;
+    var keep = 48; // always leave at least this much of the document on screen
+    panX = Math.max(-(w - keep), Math.min(vw - keep, panX));
+    panY = Math.max(-(h - keep), Math.min(vh - keep, panY));
+  }
+  function applyPan(){
+    stage.style.left = panX + 'px';
+    stage.style.top = panY + 'px';
+  }
+  function centerStage(){
+    panX = (scroll.clientWidth - stage.offsetWidth) / 2;
+    panY = (scroll.clientHeight - stage.offsetHeight) / 2;
+    clampPan(); applyPan();
+  }
+  function applyZoom(){
+    stage.style.width = zoom + '%';
+    document.getElementById('zoomVal').textContent = Math.round(zoom) + '%';
+  }
+  /* Zoom while keeping the document point under (ax, ay) fixed on
+     screen: the viewport centre for the +/− buttons, the midpoint
+     between the two fingers for a pinch. */
+  function setZoom(z, ax, ay){
+    var vr = scroll.getBoundingClientRect();
+    if(ax === undefined){ ax = vr.left + vr.width / 2; ay = vr.top + vr.height / 2; }
+    var r = stage.getBoundingClientRect();
+    var fx = (ax - r.left) / r.width, fy = (ay - r.top) / r.height;
+    zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+    applyZoom();
+    panX = (ax - vr.left) - fx * stage.offsetWidth;
+    panY = (ay - vr.top) - fy * stage.offsetHeight;
+    clampPan(); applyPan();
+  }
+  document.getElementById('zoomIn').addEventListener('click', function(){ setZoom(zoom + 25); });
+  document.getElementById('zoomOut').addEventListener('click', function(){ setZoom(zoom - 25); });
+  window.addEventListener('resize', function(){ clampPan(); applyPan(); });
+
+  /* Pinch zoom + one-finger pan on the stage background.
+     Pointers are tracked at the viewport; sheet elements keep their
+     own drag handlers, and pinchActive makes them stand down while
+     two fingers are down. During a pinch the stage fraction grabbed
+     at pinch start (fx, fy) is kept under the CURRENT midpoint of the
+     two fingers on every move, so the document zooms into — and
+     follows — the spot between the fingers, like a drawing app. */
+  var pointers = new Map();
+  var panStart = null;   // {x, y, px, py} for one-finger background drag
+  var pinchStart = null; // {dist, zoom, fx, fy} fractions of the stage under the pinch centre
+  function pinchGeom(){
+    var pts = Array.from(pointers.values());
+    var cx = (pts[0].x + pts[1].x) / 2, cy = (pts[0].y + pts[1].y) / 2;
+    var dx = pts[0].x - pts[1].x, dy = pts[0].y - pts[1].y;
+    return { cx: cx, cy: cy, dist: Math.sqrt(dx*dx + dy*dy) };
+  }
+  scroll.addEventListener('pointerdown', function(ev){
+    if(overlayOpen) return; // menu open: document is inert
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, sheet: !!ev.target.closest('.sheet') });
+    if(pointers.size === 2){
+      pinchActive = true;
+      panStart = null;
+      var g = pinchGeom();
+      var r = stage.getBoundingClientRect();
+      pinchStart = {
+        dist: Math.max(g.dist, 1), zoom: zoom,
+        fx: (g.cx - r.left) / r.width, fy: (g.cy - r.top) / r.height
+      };
+    } else if(pointers.size === 1 && !ev.target.closest('.sheet') && mode === 'none'){
+      panStart = { x: ev.clientX, y: ev.clientY, px: panX, py: panY, t: Date.now() };
+    }
+  });
+  window.addEventListener('pointermove', function(ev){
+    if(!pointers.has(ev.pointerId)) return;
+    var prev = pointers.get(ev.pointerId);
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, sheet: prev.sheet });
+    if(pointers.size === 2 && pinchStart){
+      ev.preventDefault();
+      var g = pinchGeom();
+      var vr = scroll.getBoundingClientRect();
+      zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, pinchStart.zoom * g.dist / pinchStart.dist));
+      applyZoom();
+      // glue the grabbed stage point under the moving finger midpoint
+      panX = (g.cx - vr.left) - pinchStart.fx * stage.offsetWidth;
+      panY = (g.cy - vr.top) - pinchStart.fy * stage.offsetHeight;
+      clampPan(); applyPan();
+    } else if(pointers.size === 1 && panStart){
+      panX = panStart.px + (ev.clientX - panStart.x);
+      panY = panStart.py + (ev.clientY - panStart.y);
+      clampPan(); applyPan();
+    }
+  }, { passive: false });
+  function endPointer(ev){
+    if(!pointers.has(ev.pointerId)) return;
+    pointers.delete(ev.pointerId);
+    if(pointers.size < 2){ pinchActive = false; pinchStart = null; }
+    if(pointers.size === 1){
+      // re-anchor the pan on the remaining finger so the view doesn't
+      // jump — unless that finger is holding a sheet, which has its
+      // own drag and must not also pan the document, or a draw /
+      // erase mode owns the finger instead of the pan
+      var entry = Array.from(pointers.entries())[0];
+      panStart = (entry[1].sheet || mode !== 'none') ? null : { x: entry[1].x, y: entry[1].y, px: panX, py: panY, t: Date.now() };
+    } else if(pointers.size === 0){
+      // a sideways drag on the document is just a pan — page
+      // turning by flick happens on the page-nav pill instead
+      // (see the page-nav flick section further down)
+      panStart = null;
+    }
+  }
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
+
+  /* ---------- file loading ---------- */
+  // centre the document once the image element has its real size
+  docImg.addEventListener('load', function(){
+    if(currentKind === 'image') centerStage();
+  });
+  function isPdfFile(file){ return file.type === 'application/pdf' || /\.pdf$/i.test(file.name); }
+  function isImageFile(file){ return file.type.indexOf('image/') === 0; }
+  function createImagePage(file){
+    return new Promise(function(resolve, reject){
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function(){
+        var sh = makeDefaultSheet();
+        resolve({ kind: 'image', name: file.name, url: url, w: img.naturalWidth, h: img.naturalHeight, marks: [], greens: [], sheets: [sh], selectedSheetId: sh.id });
+      };
+      img.onerror = function(){ try{ URL.revokeObjectURL(url); }catch(e){} reject(new Error('image')); };
+      img.src = url;
+    });
+  }
+  function createPdfPages(file){
+    if(typeof pdfjsLib === 'undefined'){
+      return Promise.reject(new Error('pdfjs'));
+    }
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    return file.arrayBuffer().then(function(buf){
+      return pdfjsLib.getDocument({ data: buf }).promise;
+    }).then(function(pdf){
+      var out = [];
+      for(var i = 1; i <= pdf.numPages; i++){
+        var sh = makeDefaultSheet();
+        out.push({ kind: 'pdf', name: file.name, pdfDoc: pdf, pageNum: i, marks: [], greens: [], sheets: [sh], selectedSheetId: sh.id });
+      }
+      return out;
+    });
+  }
+  function createPagesFromFile(file){
+    if(isPdfFile(file)) return createPdfPages(file);
+    if(isImageFile(file)) return createImagePage(file).then(function(p){ return [p]; });
+    return Promise.reject(new Error('type'));
+  }
+  /* Load one or more files as pages. mode 'replace' swaps the whole
+     document; mode 'append' adds the new pages after the current
+     ones (the built-in sample is replaced, not kept) and jumps to
+     the first added page so the addition is visible at once. */
+  function handleFiles(fileList, mode){
+    var files = Array.prototype.slice.call(fileList || []);
+    if(!files.length) return;
+    var supported = files.filter(function(f){ return isPdfFile(f) || isImageFile(f); });
+    if(!supported.length){ toast('PDFか画像ファイルを選んでください。'); return; }
+    var skipped = files.length - supported.length;
+    toast('読み込み中…');
+    // keep the files in the order the user picked them
+    var chain = Promise.resolve([]);
+    supported.forEach(function(file){
+      chain = chain.then(function(acc){
+        return createPagesFromFile(file).then(function(ps){
+          return acc.concat(ps);
+        }).catch(function(){
+          skipped++;
+          return acc;
+        });
+      });
+    });
+    chain.then(function(newPages){
+      if(!newPages.length){
+        toast('開けるファイルがありませんでした。別の形式でお試しください。');
+        return;
+      }
+      clearUndo(); // a new document starts with a fresh undo history
+      if(mode === 'append'){
+        if(isSampleDoc()){
+          pages = newPages;
+          currentPageIdx = 0;
+        } else {
+          var firstAdded = pages.length;
+          pages = pages.concat(newPages);
+          currentPageIdx = firstAdded;
+        }
+        syncCurrentKind();
+        updatePager();
+        renderCurrentPage();
+        toast(newPages.length + 'ページを追加しました（全' + pages.length + 'ページ）。' + (skipped ? '開けなかったファイルが' + skipped + '件ありました。' : ''));
+      } else {
+        pages = newPages;
+        currentPageIdx = 0;
+        syncCurrentKind();
+        updatePager();
+        renderCurrentPage();
+        if(pages.length > 1){
+          toast(pages.length + 'ページを読み込みました。右下の ‹ › ボタンや、その上でのフリックでめくれます。' + (skipped ? '開けなかったファイルが' + skipped + '件ありました。' : ''));
+        } else if(newPages[0].kind === 'pdf'){
+          toast('PDFを読み込みました。');
+        } else {
+          toast('画像を読み込みました。');
+        }
+      }
+    });
+  }
+  function handleFile(file){ if(file) handleFiles([file], 'replace'); }
+
+  function renderPdfPageFor(p){
+    if(!p || !p.pdfDoc) return;
+    if(pdfRendering){ pdfPendingIdx = currentPageIdx; return; }
+    pdfRendering = true;
+    var requestedIdx = currentPageIdx;
+    var requestedPage = p;
+    p.pdfDoc.getPage(p.pageNum).then(function(page){
+      var viewport = page.getViewport({ scale: 1 });
+      var targetW = 1600;
+      var scale = targetW / viewport.width;
+      var vp = page.getViewport({ scale: scale });
+      docCanvas.width = vp.width; docCanvas.height = vp.height;
+      docCanvas.style.display = 'block';
+      docImg.style.display = 'none';
+      var ctx = docCanvas.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,vp.width,vp.height);
+      return page.render({ canvasContext: ctx, viewport: vp }).promise;
+    }).then(function(){
+      pdfRendering = false;
+      // a different page was requested while this one was drawing
+      if(pdfPendingIdx !== null && pdfPendingIdx !== requestedIdx){
+        var next = pdfPendingIdx; pdfPendingIdx = null;
+        currentPageIdx = Math.min(pages.length - 1, Math.max(0, next));
+        syncCurrentKind();
+        updatePager(); renderCurrentPage(); return;
+      }
+      pdfPendingIdx = null;
+      // if the user flipped away to a non-PDF page mid-render, that
+      // page already rendered itself; don't stomp on it
+      if(currentPage() !== requestedPage) return;
+      if(typeof renderMarks === 'function') renderMarks();
+      if(typeof renderGreens === 'function') renderGreens();
+      updatePager();
+      updateDocHeader();
+      centerStage();
+    }).catch(function(){
+      pdfRendering = false;
+      pdfPendingIdx = null;
+      if(currentPage() === requestedPage) toast('PDFのページを表示できませんでした。');
+    });
+  }
+
+  document.getElementById('fileInput').addEventListener('change', function(){
+    handleFiles(this.files, 'replace');
+    this.value = '';
+  });
+  document.getElementById('addFileInput').addEventListener('change', function(){
+    handleFiles(this.files, 'append');
+    this.value = '';
+  });
+  document.getElementById('prevPage').addEventListener('click', goPrevPage);
+  document.getElementById('nextPage').addEventListener('click', goNextPage);
+  document.getElementById('prevPageFab').addEventListener('click', goPrevPage);
+  document.getElementById('nextPageFab').addEventListener('click', goNextPage);
+
+  /* ---------- page turning by flicking on the page nav ----------
+     A quick sideways flick ON the bottom-right page-nav pill turns
+     the page: flick left for the next page, right for the previous
+     one — the same directions a flick on the document used to use.
+     The document itself no longer turns pages on a flick, so a
+     sideways drag there is always just a pan. When a flick is
+     recognised, the click that the finger lift would otherwise
+     fire on the ‹ / › button underneath is swallowed (capture-phase
+     click handler below), so the page moves exactly once; plain
+     taps still click through to the buttons normally. Touch
+     pointers are implicitly captured by the pill, so a flick that
+     ends slightly outside it still registers. */
+  var pageNavEl = document.getElementById('pageNav');
+  var navFlick = null; // {id, x, y, t} of the pointer down on the pill
+  var navFlickSwallow = false;
+  pageNavEl.addEventListener('pointerdown', function(ev){
+    navFlick = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: Date.now() };
+  });
+  pageNavEl.addEventListener('pointerup', function(ev){
+    if(!navFlick || ev.pointerId !== navFlick.id) return;
+    var f = navFlick; navFlick = null;
+    var dx = ev.clientX - f.x, dy = ev.clientY - f.y;
+    if(pages.length > 1 && Date.now() - f.t <= 450 &&
+       Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy) * 1.4){
+      navFlickSwallow = true;
+      if(dx < 0) goNextPage(); else goPrevPage();
+    }
+  });
+  pageNavEl.addEventListener('pointercancel', function(){ navFlick = null; });
+  pageNavEl.addEventListener('click', function(ev){
+    if(navFlickSwallow){
+      navFlickSwallow = false;
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  }, true);
+  document.addEventListener('keydown', function(e){
+    if(pages.length <= 1) return;
+    if(e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if(e.key === 'ArrowLeft' || e.key === 'PageUp'){ e.preventDefault(); goPrevPage(); }
+    if(e.key === 'ArrowRight' || e.key === 'PageDown'){ e.preventDefault(); goNextPage(); }
+  });
+  document.getElementById('sampleBtn').addEventListener('click', function(){
+    drawSample();
+    setDrawer(false);
+    toast('サンプルを表示しました。');
+  });
+
+  ['dragenter','dragover'].forEach(function(t){
+    scroll.addEventListener(t, function(e){ e.preventDefault(); scroll.classList.add('dragover'); });
+  });
+  ['dragleave','drop'].forEach(function(t){
+    scroll.addEventListener(t, function(e){ e.preventDefault(); scroll.classList.remove('dragover'); });
+  });
+  scroll.addEventListener('drop', function(e){
+    var dropped = e.dataTransfer && e.dataTransfer.files;
+    if(!dropped || !dropped.length) return;
+    // dropping onto the sample starts a new document; dropping onto
+    // a real document adds the files as new pages
+    var onSample = isSampleDoc();
+    handleFiles(dropped, onSample ? 'replace' : 'append');
+  });
+
+  /* ---------- export (PDF / image) ----------
+     PDF export: every page in `pages` is rendered off-screen at
+     export resolution (PDF source pages through pdf.js at the
+     same 1600px width the viewer uses, image pages at their
+     natural size capped at 2000px wide, the sample re-painted),
+     the chosen elements (green markers and/or marks) are drawn
+     over it in page-% coordinates exactly as they sit on screen,
+     and the result is JPEG-encoded and embedded into a small
+     hand-built PDF — one PDF page per document page, sized to
+     the page's own aspect. No library and no network: the file
+     is assembled as bytes in memory and downloaded.
+     Image export: the same render of just the current page,
+     saved as a PNG.
+     The red sheets are never exported — they are a viewing aid,
+     not part of the document. */
+  var exporting = false;
+  function exportOptions(){
+    var v = document.getElementById('exportTarget').value;
+    return { greens: v === 'green' || v === 'all', marks: v === 'marks' || v === 'all' };
+  }
+  var EXPORT_TARGET_NAMES = { all: 'すべて', green: '緑マーカーのみ', marks: '印のみ', none: 'なし（ページのみ）' };
+  function setExportBusy(busy){
+    exporting = busy;
+    document.getElementById('exportPdfBtn').disabled = busy;
+    document.getElementById('exportImgBtn').disabled = busy;
+    document.getElementById('exportInfo').textContent = busy ? '書き出し中です…' : '';
+  }
+  /* ---------- saving the generated file ----------
+     The old flow clicked a synthetic <a download> right after
+     generating the blob. Inside an app webview (e.g. the Muse
+     app) that click is silently swallowed — no download, no
+     error — which is exactly the reported 「書き出し押しても
+     保存されない」. So generation now ends by showing the export
+     result panel, and every save action there is a real user
+     tap: 「保存・共有する」 opens the system share sheet with
+     the file attached (Web Share API), which is the reliable
+     save path in a webview; 「ダウンロード」 keeps the classic
+     anchor download for desktop browsers; 「ファイルを開く」
+     and the image preview (long-press to save) are further
+     fallbacks. The blob URL is kept alive until the next export
+     replaces it, so the open link keeps working after the
+     panel is closed. */
+  var lastExport = null; // { blob, url, filename, kind }
+  function fmtFileSize(bytes){
+    if(bytes < 1024) return bytes + ' B';
+    if(bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+  function showExportResult(blob, filename, kind){
+    if(lastExport){ try{ URL.revokeObjectURL(lastExport.url); }catch(e){} }
+    var url = URL.createObjectURL(blob);
+    lastExport = { blob: blob, url: url, filename: filename, kind: kind };
+    document.getElementById('exportResultName').textContent = filename + '（' + fmtFileSize(blob.size) + '）';
+    var img = document.getElementById('exportResultImg');
+    if(kind === 'image'){
+      img.src = url; img.style.display = 'block';
+    } else {
+      img.removeAttribute('src'); img.style.display = 'none';
+    }
+    document.getElementById('exportResultHint').textContent = kind === 'image'
+      ? '「保存・共有する」を押すと、写真アプリなどへの保存先が選べます。上の画像を長押しして保存することもできます。'
+      : '「保存・共有する」を押すと、「ファイル」に保存するなどの保存先が選べます。「ファイルを開く」で内容を確認してから保存することもできます。';
+    document.getElementById('exportOpenBtn').href = url;
+    setDrawer(false);
+    document.getElementById('exportResultBackdrop').classList.add('show');
+  }
+  function hideExportResult(){
+    document.getElementById('exportResultBackdrop').classList.remove('show');
+  }
+  function anchorDownload(){
+    if(!lastExport) return;
+    var a = document.createElement('a');
+    a.href = lastExport.url; a.download = lastExport.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  document.getElementById('exportShareBtn').addEventListener('click', function(){
+    if(!lastExport) return;
+    var file = null;
+    try{ file = new File([lastExport.blob], lastExport.filename, { type: lastExport.blob.type || '' }); }catch(e){}
+    if(file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })){
+      navigator.share({ files: [file] }).then(function(){
+        toast('共有しました。');
+        hideExportResult();
+      }).catch(function(err){
+        // AbortError = the user closed the share sheet; anything
+        // else (share unavailable in this webview) falls back to
+        // the plain download, still inside this real tap.
+        if(err && err.name === 'AbortError') return;
+        anchorDownload();
+      });
+    } else {
+      anchorDownload();
+    }
+  });
+  document.getElementById('exportDlBtn').addEventListener('click', anchorDownload);
+  document.getElementById('exportCloseBtn').addEventListener('click', hideExportResult);
+  document.getElementById('exportResultBackdrop').addEventListener('click', function(e){
+    if(e.target === this) hideExportResult();
+  });
+  function stampFilename(){
+    var d = new Date();
+    function p2(n){ return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes());
+  }
+  /* Paint the chosen annotation elements over an export canvas.
+     Geometry comes from the same % coordinates the on-screen
+     marks / markers use, so they land in exactly the same spots.
+     The mark is drawn like its DOM version: a ring in the
+     hue-bar colour with a solid white centre and a white halo,
+     sized from the 「印の大きさ」 setting (16px at 100% on a
+     ~1000px-wide stage ≈ 1.6% of the page width). */
+  function paintExportAnnotations(canvas, page, opts){
+    var W = canvas.width, H = canvas.height;
+    var ctx = canvas.getContext('2d');
+    if(opts.greens){
+      ctx.fillStyle = 'rgba(0,66,26,' + (greenOpacity / 100).toFixed(3) + ')';
+      (page.greens || []).forEach(function(g){
+        ctx.fillRect(g.x / 100 * W, g.y / 100 * H, g.w / 100 * W, g.h / 100 * H);
+      });
+    }
+    if(opts.marks){
+      var d = Math.max(10, W * 0.016 * markSizePct / 100);
+      // ring width matched to the on-screen mark (about 26% of
+      // the diameter there): a thicker ring, a smaller white centre
+      var lw = Math.max(2, d * 0.30);
+      var mrgb = markRgb(); // the hue picked on the 「印の色」 bar
+      (page.marks || []).forEach(function(m){
+        var cx = m.x / 100 * W, cy = m.y / 100 * H, r = d / 2;
+        ctx.beginPath(); ctx.arc(cx, cy, r + lw * 0.55, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = lw * 0.9; ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff'; ctx.fill();
+        ctx.strokeStyle = 'rgb(' + mrgb[0] + ',' + mrgb[1] + ',' + mrgb[2] + ')'; ctx.lineWidth = lw; ctx.stroke();
+      });
+    }
+  }
+  /* Render one page to a fresh off-screen canvas at export
+     resolution, without annotations (those are painted after). */
+  function renderPageForExport(page){
+    if(page.kind === 'sample'){
+      var sc = document.createElement('canvas');
+      sc.width = 1240; sc.height = 1560;
+      paintSample(sc.getContext('2d'), sc.width, sc.height, page.sampleVariant || 1);
+      return Promise.resolve(sc);
+    }
+    if(page.kind === 'image'){
+      return new Promise(function(resolve, reject){
+        var img = new Image();
+        img.onload = function(){
+          var scale = Math.min(1, 2000 / img.naturalWidth);
+          var c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          var ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c);
+        };
+        img.onerror = function(){ reject(new Error('image')); };
+        img.src = page.url;
+      });
+    }
+    // pdf page: render through pdf.js at the viewer's width
+    return page.pdfDoc.getPage(page.pageNum).then(function(pdfPage){
+      var viewport = pdfPage.getViewport({ scale: 1 });
+      var vp = pdfPage.getViewport({ scale: 1600 / viewport.width });
+      var c = document.createElement('canvas');
+      c.width = vp.width; c.height = vp.height;
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+      return pdfPage.render({ canvasContext: ctx, viewport: vp }).promise.then(function(){ return c; });
+    });
+  }
+  function renderExportCanvas(page, opts){
+    return renderPageForExport(page).then(function(canvas){
+      paintExportAnnotations(canvas, page, opts);
+      return canvas;
+    });
+  }
+  function dataUrlToBytes(durl){
+    var bin = atob(durl.slice(durl.indexOf(',') + 1));
+    var arr = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr;
+  }
+  /* Assemble a minimal PDF 1.3 file with one JPEG image per page.
+     Offsets are tracked in bytes as chunks are appended, so the
+     xref table is exact. Page boxes follow each page's aspect:
+     fitted within A4-ish bounds (595 × 842 pt). */
+  function buildPdfBlob(images){
+    var chunks = [], offsets = {}, pos = 0;
+    function pushStr(s){
+      var arr = new Uint8Array(s.length);
+      for(var i = 0; i < s.length; i++) arr[i] = s.charCodeAt(i) & 0xff;
+      chunks.push(arr); pos += arr.length;
+    }
+    function pushBytes(b){ chunks.push(b); pos += b.length; }
+    pushStr('%PDF-1.3\n');
+    pushBytes(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+    var n = images.length;
+    var catalogNum = 1, pagesNum = 2;
+    function objNum(i, kind){ return 3 + i * 3 + kind; } // kind: 0 page, 1 content, 2 image
+    var kids = images.map(function(_, i){ return objNum(i, 0) + ' 0 R'; }).join(' ');
+    offsets[catalogNum] = pos;
+    pushStr(catalogNum + ' 0 obj\n<< /Type /Catalog /Pages ' + pagesNum + ' 0 R >>\nendobj\n');
+    offsets[pagesNum] = pos;
+    pushStr(pagesNum + ' 0 obj\n<< /Type /Pages /Kids [' + kids + '] /Count ' + n + ' >>\nendobj\n');
+    images.forEach(function(img, i){
+      var pageW = 595, pageH = 595 * img.h / img.w;
+      if(pageH > 842){ pageH = 842; pageW = 842 * img.w / img.h; }
+      pageW = Math.round(pageW * 100) / 100;
+      pageH = Math.round(pageH * 100) / 100;
+      var content = 'q\n' + pageW + ' 0 0 ' + pageH + ' 0 0 cm\n/Im0 Do\nQ\n';
+      offsets[objNum(i, 0)] = pos;
+      pushStr(objNum(i, 0) + ' 0 obj\n<< /Type /Page /Parent ' + pagesNum + ' 0 R /MediaBox [0 0 ' + pageW + ' ' + pageH + '] /Resources << /XObject << /Im0 ' + objNum(i, 2) + ' 0 R >> >> /Contents ' + objNum(i, 1) + ' 0 R >>\nendobj\n');
+      offsets[objNum(i, 1)] = pos;
+      pushStr(objNum(i, 1) + ' 0 obj\n<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream\nendobj\n');
+      offsets[objNum(i, 2)] = pos;
+      pushStr(objNum(i, 2) + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + img.w + ' /Height ' + img.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + img.data.length + ' >>\nstream\n');
+      pushBytes(img.data);
+      pushStr('\nendstream\nendobj\n');
+    });
+    var maxObj = objNum(n - 1, 2);
+    var xrefPos = pos;
+    var xref = 'xref\n0 ' + (maxObj + 1) + '\n0000000000 65535 f \n';
+    for(var o = 1; o <= maxObj; o++){
+      var off = String(offsets[o] || 0);
+      while(off.length < 10) off = '0' + off;
+      xref += off + ' 00000 n \n';
+    }
+    pushStr(xref);
+    pushStr('trailer\n<< /Size ' + (maxObj + 1) + ' /Root ' + catalogNum + ' 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF\n');
+    return new Blob(chunks, { type: 'application/pdf' });
+  }
+  function exportPdf(){
+    if(exporting || !pages.length) return;
+    var opts = exportOptions();
+    var targetName = EXPORT_TARGET_NAMES[document.getElementById('exportTarget').value];
+    setExportBusy(true);
+    toast('PDFを作成しています…');
+    var images = [];
+    var chain = Promise.resolve();
+    pages.forEach(function(page){
+      chain = chain.then(function(){
+        return renderExportCanvas(page, opts).then(function(canvas){
+          images.push({
+            data: dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92)),
+            w: canvas.width, h: canvas.height
+          });
+        });
+      });
+    });
+    chain.then(function(){
+      var blob = buildPdfBlob(images);
+      setExportBusy(false);
+      showExportResult(blob, '赤シート_' + stampFilename() + '.pdf', 'pdf');
+      toast('PDFを作成しました（全' + images.length + 'ページ／焼き込む要素：' + targetName + '）。');
+    }).catch(function(){
+      setExportBusy(false);
+      toast('PDFの書き出しに失敗しました。');
+    });
+  }
+  function exportImage(){
+    if(exporting) return;
+    var page = currentPage();
+    if(!page) return;
+    var opts = exportOptions();
+    var targetName = EXPORT_TARGET_NAMES[document.getElementById('exportTarget').value];
+    var pageNo = currentPageIdx + 1;
+    setExportBusy(true);
+    toast('画像を作成しています…');
+    renderExportCanvas(page, opts).then(function(canvas){
+      var filename = '赤シート_ページ' + pageNo + '_' + stampFilename() + '.png';
+      if(canvas.toBlob){
+        canvas.toBlob(function(blob){
+          setExportBusy(false);
+          if(!blob){ toast('画像の作成に失敗しました。'); return; }
+          showExportResult(blob, filename, 'image');
+          toast('ページ' + pageNo + 'の画像を作成しました（焼き込む要素：' + targetName + '）。');
+        }, 'image/png');
+      } else {
+        var blob2 = new Blob([dataUrlToBytes(canvas.toDataURL('image/png'))], { type: 'image/png' });
+        setExportBusy(false);
+        showExportResult(blob2, filename, 'image');
+        toast('ページ' + pageNo + 'の画像を作成しました（焼き込む要素：' + targetName + '）。');
+      }
+    }).catch(function(){
+      setExportBusy(false);
+      toast('画像の保存に失敗しました。');
+    });
+  }
+  document.getElementById('exportPdfBtn').addEventListener('click', exportPdf);
+  document.getElementById('exportImgBtn').addEventListener('click', exportImage);
+
+  /* ---------- init ---------- */
+  applyTheme();
+  applyGreenOpacity();
+  applyBtnOpacity();
+  applyWarmth();
+  applyMarkColor();
+  drawSample();
+  /* no addSheet() here any more: the sample page carries its own
+     default sheet (see makeSamplePage), which renderCurrentPage
+     has already put on stage */
+  applyZoom();
+})();
+</script>
+</body>
+</html>
