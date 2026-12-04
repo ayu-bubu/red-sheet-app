@@ -331,24 +331,11 @@
   body.mode-green #stage .sheet{pointer-events:none}
 
   /* ---------- object eraser button (under the green marker button) ----------
-     One button cycles four states: off → marks only → green markers
-     only → both → off… The active state is shown three ways so the
-     current target is never a guess: the button fills dark, and one
-     or two small dots appear at its lower-right corner — a blue dot
-     when marks can be erased, a green dot when markers can. */
-  #eraserBtn{position:relative}
+     A plain on/off button: while on, the eraser erases BOTH marks
+     and green markers (there are no per-target modes any more).
+     The active state is the filled-dark button, like the other
+     mode buttons. */
   #eraserBtn.active{background:var(--ink);border-color:var(--ink);color:var(--bg)}
-  #eraserBtn .edots{position:absolute;right:3px;bottom:3px;display:flex;gap:2px;pointer-events:none}
-  #eraserBtn .edot{
-    width:9px;height:9px;border-radius:50%;display:none;
-    border:1.5px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,.35);
-  }
-  #eraserBtn .edot-mark{background:var(--mark)}
-  #eraserBtn .edot-green{background:var(--green)}
-  #eraserBtn[data-state="1"] .edot-mark{display:block}
-  #eraserBtn[data-state="2"] .edot-green{display:block}
-  #eraserBtn[data-state="3"] .edot-mark,
-  #eraserBtn[data-state="3"] .edot-green{display:block}
   body.mode-eraser .stage-scroll{cursor:crosshair}
   /* while erasing, sheets must not steal the tap or start a drag:
      erasing is pure stage geometry, over whatever is under the finger */
@@ -431,7 +418,7 @@
   /* ---------- focus (information-reduction) mode ----------
      Toggled by the "i" button directly under the menu button.
      While ON, every floating control is hidden except the
-     page switching (bottom-right ‹ ›) and the "i" button itself,
+     page switching (the ‹ › pill) and the "i" button itself,
      so nothing competes with the document while memorising. The
      hiding is animated: each control drifts a little upward and
      fades out, then visibility flips off at the end of the fade so
@@ -446,6 +433,10 @@
   .doc-chip,.mode-ctl,.top-ctl,.peek-fab{
     transition:opacity .3s ease, transform .3s ease, visibility 0s linear 0s;
   }
+  /* the page nav and the eye button also ease their position when
+     the 「ページ移動ボタンを左下に置く」 setting flips them
+     between the two bottom corners (see the nav-left rules below) */
+  .peek-fab,.page-nav{transition:left .3s ease, right .3s ease, bottom .3s ease}
   body.focus .doc-chip,
   body.focus .mode-ctl,
   body.focus .top-ctl,
@@ -500,6 +491,21 @@
   .page-nav .pnum-fab{font-size:13.5px;font-weight:800;min-width:58px;text-align:center;white-space:nowrap}
   @media (max-width:560px){
     .page-nav .pnum-fab{min-width:50px}
+  }
+
+  /* ---------- page nav on the bottom-left (setting) ----------
+     「ページ移動ボタンを左下に置く」 in その他 puts .nav-left on
+     <body>: the page-nav pill moves from the bottom-right to the
+     bottom-left corner, and the eye (peek) button — which lives
+     in that corner by default — stacks directly above it (pill
+     height 54px + the usual 16px margin + an 8px gap = 78px).
+     The raised eye position applies only while the pill is
+     actually shown; with a single page there is no pill, so the
+     eye button stays in the corner as usual. */
+  body.nav-left .page-nav{right:auto;left:14px}
+  body.nav-left:has(.page-nav.show) .peek-fab{bottom:calc(78px + env(safe-area-inset-bottom))}
+  @media (prefers-reduced-motion: reduce){
+    .peek-fab,.page-nav{transition:none}
   }
 
   /* ---------- drawer ---------- */
@@ -860,9 +866,8 @@
   <button class="fab mode-btn" type="button" id="greenModeBtn" aria-pressed="false" aria-label="緑マーカーモード（ドラッグした範囲に緑マーカーを引く）">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 4.5 4 4L9 19H5v-4L15.5 4.5Z"/><path d="m13.5 6.5 4 4"/><path d="M4 21h7"/></svg>
   </button>
-  <button class="fab mode-btn" type="button" id="eraserBtn" data-state="0" aria-pressed="false" aria-label="消しゴム（現在：オフ）。押すたびに消せる対象が切り替わります">
+  <button class="fab mode-btn" type="button" id="eraserBtn" aria-pressed="false" aria-label="消しゴム（印と緑マーカーの両方を消せます）">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
-    <span class="edots" aria-hidden="true"><span class="edot edot-mark"></span><span class="edot edot-green"></span></span>
   </button>
   <button class="fab mode-btn" type="button" id="undoBtn" aria-label="元に戻す" disabled>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
@@ -1120,6 +1125,12 @@
       <button class="tgl" type="button" id="peekToggle" role="switch" aria-checked="true" aria-label="答え合わせボタン（目のボタン）を表示"></button>
     </div>
     <p class="hint" style="margin:6px 0 0">オフにすると、左下に浮いている目のボタンが表示されなくなります。</p>
+    <div class="switchrow">
+      <span>ページ移動ボタンを左下に置く</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="navSideToggle" role="switch" aria-checked="false" aria-label="ページ移動ボタンを左下に置く"></button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">オンにすると、ページ移動のボタン（‹ ページ数 ›）が右下から左下に移り、目のボタンはその上に移動します。オフにすると右下に戻ります。</p>
     <div class="rowbtns">
       <button class="btn" type="button" id="resetSettingsBtn">すべての設定をデフォルトに戻す</button>
     </div>
@@ -1139,8 +1150,8 @@
       <p class="help-desc">メニューの「書き出し」から、今ある全ページを1つのPDFにまとめて書き出せます。「焼き込む要素」で、印や緑マーカーを書き出すかどうかを選べます（「なし」はページだけになります）。「このページを画像で保存」を押すと、表示中のページだけを画像（PNG）として保存できます。どちらも赤シート自体は写りません。書き出しが終わると保存用の画面が表示されますので、「保存・共有する」から保存してください（画像は、プレビューを長押しして保存することもできます）。</p>
     </div>
     <div class="help-group">
-      <h4 class="help-title">ページ切り替え（右下の ‹ › ボタン）</h4>
-      <p class="help-desc">右下の ‹ › ボタン、その上での左右フリック、キーボードの ← → キーでページをめくれます。</p>
+      <h4 class="help-title">ページ切り替え（‹ › ボタン）</h4>
+      <p class="help-desc">右下の ‹ › ボタン、その上での左右フリック、キーボードの ← → キーでページをめくれます。設定の「ページ移動ボタンを左下に置く」をオンにすると、ボタンは左下に移り、目のボタンはその上に移動します。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">シート（赤シート）</h4>
@@ -1164,11 +1175,11 @@
     </div>
     <div class="help-group">
       <h4 class="help-title">消しゴム（左上の消しゴムのボタン）</h4>
-      <p class="help-desc">左上の消しゴムボタンを押すたびに、消せる対象が「印のみ」→「緑マーカーのみ」→「印と緑マーカー」→「オフ」の順に切り替わります（ボタンの右下の丸印が、消せる対象を示します）。消しゴムがオンの間は、消したい印やマーカーをタップしたり、ドラッグでなぞったりすると消えます。緑マーカーは四角1つ分がまとめて消えます。なぞってまとめて消した分も、「元に戻す」1回で戻せます。</p>
+      <p class="help-desc">左上の消しゴムボタンを押すと消しゴムがオンになり、印と緑マーカーの両方を消せます。消したい印やマーカーをタップしたり、ドラッグでなぞったりすると消えます。緑マーカーは四角1つ分がまとめて消えます。なぞってまとめて消した分も、「元に戻す」1回で戻せます。もう一度ボタンを押すとオフになります。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">元に戻す（左上の矢印ボタン）</h4>
-      <p class="help-desc">左上の消しゴムボタンの下にある矢印ボタンを押すと、直前の操作を元に戻せます。印や緑マーカーの追加・削除（消しゴムで消した分も含みます）、赤シートの追加・削除・移動・大きさ変更が対象で、最大で30回分までさかのぼれます。キーボードの Ctrl + Z（Macは Cmd + Z）でも元に戻せます。</p>
+      <p class="help-desc">左上の消しゴムボタンの下にある矢印ボタンを押すと、直前の操作を元に戻せます。印や緑マーカーの追加・削除（消しゴムで消した分も含みます）と、赤シートの追加・削除が対象で、最大で30回分までさかのぼれます。シートの移動や大きさ変更は対象外です。キーボードの Ctrl + Z（Macは Cmd + Z）でも元に戻せます。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">ボタンの不透明度</h4>
@@ -1184,7 +1195,7 @@
     </div>
     <div class="help-group">
       <h4 class="help-title">情報削減モード（右上の「i」ボタン）</h4>
-      <p class="help-desc">暗記に集中したい時は、右上のメニューボタンの下にある「i」ボタンで情報削減モードにすると、ページ切り替え（右下の ‹ ›）と「i」ボタン以外が隠れます。もう一度押すと元に戻ります。情報削減モード中は、赤シートの大きさ変更は角のつまみだけでできます。</p>
+      <p class="help-desc">暗記に集中したい時は、右上のメニューボタンの下にある「i」ボタンで情報削減モードにすると、ページ切り替えのボタンと「i」ボタン以外が隠れます。もう一度押すと元に戻ります。情報削減モード中は、赤シートの大きさ変更は角のつまみだけでできます。</p>
     </div>
     <p class="note">iPhoneの写真が開けない場合は、写真アプリでスクリーンショットを撮るか、JPEGで書き出してから読み込んでみてください。</p>
     <p class="note">ファイルはこの端末の中だけで処理され、どこにも送信されません。</p>
@@ -1651,29 +1662,30 @@
       c.fillText('1ページ目と行き来できます', 70, 250);
     } else {
       c.fillText('赤い字は赤シートで隠れます', 70, 205);
-      c.fillText('緑マーカーの部分も赤シートで隠れます。濃さは設定で調整できます', 70, 250);
+      c.fillText('シートの濃さは設定で調整できます', 70, 250);
     }
 
-    /* answers are printed in red ink, so they hide under the
-       red sheet; marker rows stay as they were */
+    /* each row's 4th element is the answer's ink colour: 'red'
+       answers hide under the red sheet, and marker rows stay
+       as they were */
     var rows = isP2 ? [
-      ['9. 学校', 'school', false],
-      ['10. 先生', 'teacher', false],
-      ['11. 友達', 'friend', true],
-      ['12. 未来', 'future', false],
-      ['13. 旅行', 'travel', true],
-      ['14. 音楽', 'music', false],
-      ['15. 天気', 'weather', false],
-      ['16. 動物', 'animal', true]
+      ['9. 学校', 'school', false, 'red'],
+      ['10. 先生', 'teacher', false, 'red'],
+      ['11. 友達', 'friend', true, null],
+      ['12. 未来', 'future', false, 'red'],
+      ['13. 旅行', 'travel', true, null],
+      ['14. 音楽', 'music', false, 'red'],
+      ['15. 天気', 'weather', false, 'red'],
+      ['16. 動物', 'animal', true, null]
     ] : [
-      ['1. りんご', 'apple', false],
-      ['2. 図書館', 'library', false],
-      ['3. 重要な', 'important', true],
-      ['4. 環境', 'environment', false],
-      ['5. 経験', 'experience', true],
-      ['6. 明日', 'tomorrow', false],
-      ['7. 質問', 'question', false],
-      ['8. 政府', 'government', true]
+      ['1. りんご', 'apple', false, 'red'],
+      ['2. 図書館', 'library', false, 'red'],
+      ['3. 重要な', 'important', true, null],
+      ['4. 環境', 'environment', false, 'red'],
+      ['5. 経験', 'experience', true, null],
+      ['6. 明日', 'tomorrow', false, 'red'],
+      ['7. 質問', 'question', false, 'red'],
+      ['8. 政府', 'government', true, null]
     ];
     var y = 360;
     rows.forEach(function(r){
@@ -1727,8 +1739,8 @@
       c.fillText('1603年', 960, y + 95);
     }
 
-    /* second memo: red / orange answers, like the first memo,
-       so the red sheet has something to hide here too */
+    /* second memo: red / orange answers, so the red sheet has
+       something to hide in the memo area too */
     c.font = '500 32px "Hiragino Sans", sans-serif';
     c.fillStyle = '#22222a';
     if(isP2){
@@ -1750,19 +1762,19 @@
     } else {
       c.fillText('理科メモ：', 70, y + 160);
       c.font = '500 34px "Hiragino Sans", sans-serif';
-      c.fillText('水が氷になる温度は', 70, y + 225);
-      c.fillStyle = '#ff2323';
-      c.font = '700 36px "Hiragino Sans", sans-serif';
-      c.fillText('0℃', 390, y + 225);
-      c.fillStyle = '#22222a';
-      c.font = '500 34px "Hiragino Sans", sans-serif';
-      c.fillText('で、雪がとける季節は', 470, y + 225);
+      c.fillText('空の色は', 70, y + 225);
       c.fillStyle = '#ff7d1a';
       c.font = '700 36px "Hiragino Sans", sans-serif';
-      c.fillText('春', 825, y + 225);
+      c.fillText('水色', 215, y + 225);
       c.fillStyle = '#22222a';
       c.font = '500 34px "Hiragino Sans", sans-serif';
-      c.fillText('です', 880, y + 225);
+      c.fillText('で、海の色は', 300, y + 225);
+      c.fillStyle = '#ff2323';
+      c.font = '700 36px "Hiragino Sans", sans-serif';
+      c.fillText('青色', 520, y + 225);
+      c.fillStyle = '#22222a';
+      c.font = '500 34px "Hiragino Sans", sans-serif';
+      c.fillText('です', 610, y + 225);
     }
   }
   function drawSampleCanvas(){
@@ -1779,8 +1791,10 @@
      resized independently. `nextId` is declared in the sheets
      section below; by the time any page is created (init onwards)
      it has been initialised. */
+  /* Sheets are red only: every sheet on every page is a red
+     sheet, and new sheets are created the same way. */
   function makeDefaultSheet(){
-    return { id: nextId++, x: 20, y: 35, w: 60, h: 30 };
+    return { id: nextId++, x: 20, y: 35, w: 60, h: 30, c: 'red' };
   }
   function makeSamplePage(variant){
     var sh = makeDefaultSheet();
@@ -1878,7 +1892,7 @@
   var sharedSheets = null;
   var sharedSelectedId = null;
   function cloneSheets(arr){
-    return (arr || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h }; });
+    return (arr || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red' }; });
   }
   /* Sheet density, 0–200% on the slider, starting at 100%.
      Layered model: every full 100% is one whole film, and the
@@ -1906,7 +1920,7 @@
 
   function addSheet(x, y, w, h){
     if(sheets.length >= 6){ toast('シートは6枚までです。'); return null; }
-    var s = { id: nextId++, x: x, y: y, w: w, h: h };
+    var s = { id: nextId++, x: x, y: y, w: w, h: h, c: 'red' };
     sheets.push(s);
     selectedId = s.id;
     if(!sheetPerPage) sharedSelectedId = s.id;
@@ -1975,10 +1989,11 @@
       var rect = stage.getBoundingClientRect();
       var startX = ev.clientX, startY = ev.clientY;
       var ox = s.x, oy = s.y;
-      var dragSnap = snapshotState(), dragMoved = false;
+      /* sheet moves are NOT recorded in the undo history (the
+         user asked for sheet position / size to stay out of
+         「元に戻す」), so this drag keeps no snapshot at all */
       function move(e){
         if(pinchActive || anyOverlayOpen()) return;
-        dragMoved = true;
         var dx = (e.clientX - startX) / rect.width * 100;
         var dy = (e.clientY - startY) / rect.height * 100;
         // the sheet may be pulled out past the document edge; keep at
@@ -1996,7 +2011,6 @@
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', up);
-        if(dragMoved && (s.x !== ox || s.y !== oy)) pushUndoSnapshot(dragSnap);
       }
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
@@ -2020,10 +2034,10 @@
         var rect = stage.getBoundingClientRect();
         var startX = ev.clientX, startY = ev.clientY;
         var ox = s.x, oy = s.y, ow = s.w, oh = s.h;
-        var dragSnap = snapshotState(), dragMoved = false;
+        /* handle resizes are NOT recorded in the undo history
+           either (same sheet-geometry exclusion as sheet moves) */
         function move(e){
           if(pinchActive || anyOverlayOpen()) return;
-          dragMoved = true;
           var dx = (e.clientX - startX) / rect.width * 100;
           var dy = (e.clientY - startY) / rect.height * 100;
           // the handles sit on the left/top edges, so the far
@@ -2048,7 +2062,6 @@
           window.removeEventListener('pointermove', move);
           window.removeEventListener('pointerup', up);
           window.removeEventListener('pointercancel', up);
-          if(dragMoved && (s.x !== ox || s.y !== oy || s.w !== ow || s.h !== oh)) pushUndoSnapshot(dragSnap);
         }
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
@@ -2072,9 +2085,9 @@
      hsl(hue, 100%, 50%), whose 216° default is exactly the
      long-standing blue #0066ff. applyMarkColor pushes the colour
      into the --mark / --mark-fill CSS variables, so every mark
-     already stamped — plus the eraser button's blue dot and the
-     hue thumb itself — recolours live with no re-render, and
-     the export painter reads the same hue via markRgb(). */
+     already stamped — plus the hue slider's thumb itself —
+     recolours live with no re-render, and the export painter
+     reads the same hue via markRgb(). */
   var markHue = 216;
   function markRgb(){
     var h = (((markHue % 360) + 360) % 360) / 60;
@@ -2213,13 +2226,15 @@
 
   /* ---------- undo (元に戻す) ----------
      Snapshot-based history, capped at 30 entries as specified.
-     Each entry is a plain-data copy of everything an edit can
-     touch: every page's marks, green markers and sheets
-     (position / size / selection). Page files themselves are NOT
-     copied — only the small position data — so 30 entries cost
-     almost nothing. pushUndo() is called BEFORE a mutation (or,
-     for drags and slider sessions, the pre-drag snapshot is
-     pushed when the gesture ends / first changes). */
+     Each entry is a plain-data copy of what an undoable edit can
+     touch: every page's marks and green markers, plus WHICH
+     sheets exist (so sheet add / delete stay undoable). Sheet
+     position and size are deliberately NOT undo targets: moving
+     or resizing a sheet never records an entry, and restoring
+     an entry never moves a sheet back (see restoreSheets).
+     Page files themselves are NOT copied — only the small
+     position data — so 30 entries cost almost nothing.
+     pushUndo() is called BEFORE a mutation. */
   var UNDO_LIMIT = 30;
   var undoStack = [];
   function snapshotState(){
@@ -2229,7 +2244,7 @@
           page: p,
           marks: (p.marks || []).map(function(m){ return { id: m.id, x: m.x, y: m.y }; }),
           greens: (p.greens || []).map(function(g){ return { id: g.id, x: g.x, y: g.y, w: g.w, h: g.h }; }),
-          sheets: (p.sheets || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h }; }),
+          sheets: (p.sheets || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red' }; }),
           selectedSheetId: (p.selectedSheetId != null ? p.selectedSheetId : null)
         };
       }),
@@ -2251,6 +2266,23 @@
   }
   function pushUndo(){ pushUndoSnapshot(null); }
   function clearUndo(){ undoStack.length = 0; updateUndoBtn(); }
+  /* Restore the SET of sheets from a snapshot while keeping the
+     geometry of the live ones: a sheet that exists both in the
+     snapshot and right now keeps its current position, size and
+     colour (sheet moves / resizes are not undoable, so an undo
+     must never drag a sheet back to where it was when the
+     snapshot was taken). Sheets only in the snapshot come back
+     with their snapshotted geometry (an undone deletion), and
+     sheets only in the live set disappear (an undone addition). */
+  function restoreSheets(snapSheets, curSheets){
+    var cur = curSheets || [];
+    return (snapSheets || []).map(function(s){
+      var live = null;
+      for(var i = 0; i < cur.length; i++){ if(cur[i].id === s.id){ live = cur[i]; break; } }
+      if(live) return { id: s.id, x: live.x, y: live.y, w: live.w, h: live.h, c: live.c || s.c || 'red' };
+      return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red' };
+    });
+  }
   function performUndo(){
     if(!undoStack.length) return;
     var snap = undoStack.pop();
@@ -2261,13 +2293,13 @@
       if(!sp.page) return;
       sp.page.marks = sp.marks.map(function(m){ return { id: m.id, x: m.x, y: m.y }; });
       sp.page.greens = sp.greens.map(function(g){ return { id: g.id, x: g.x, y: g.y, w: g.w, h: g.h }; });
-      sp.page.sheets = (sp.sheets || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h }; });
+      sp.page.sheets = restoreSheets(sp.sheets, sp.page.sheets);
       sp.page.selectedSheetId = sp.selectedSheetId;
       // keep future sheet ids unique even after a restore
       sp.page.sheets.forEach(function(s){ if(s.id >= nextId) nextId = s.id + 1; });
     });
     if(snap.sharedSheets){
-      sharedSheets = cloneSheets(snap.sharedSheets);
+      sharedSheets = restoreSheets(snap.sharedSheets, sharedSheets || sheets);
       sharedSelectedId = snap.sharedSelectedId;
       sharedSheets.forEach(function(s){ if(s.id >= nextId) nextId = s.id + 1; });
     }
@@ -2356,7 +2388,7 @@
     mode = (mode === next) ? 'none' : next;
     /* the green marker and the eraser are exclusive modes: turning
        the marker on stands the eraser down */
-    if(mode === 'green' && eraserState > 0) setEraserState(0);
+    if(mode === 'green' && eraserOn) setEraser(false);
     greenModeBtn.classList.toggle('active', mode === 'green');
     greenModeBtn.setAttribute('aria-pressed', String(mode === 'green'));
     document.body.classList.toggle('mode-green', mode === 'green');
@@ -2367,26 +2399,21 @@
   greenModeBtn.addEventListener('click', function(){ setMode('green'); });
 
   /* ---------- object eraser (オブジェクト消しゴム) ----------
-     The eraser button under the green marker button cycles four
-     states, one per press, looping:
-       0 = off, 1 = marks （印） only, 2 = green markers only,
-       3 = both, then back to 0.
-     While it is on, touching the document erases the objects
-     under the finger — a tap erases one, and dragging （なぞる）
-     sweeps up everything along the path: a mark is removed on
-     its own, and a green marker is removed as one whole
-     rectangle. Each stroke records one undo snapshot first, so
-     「元に戻す」 brings back everything the stroke erased.
-     The modes are exclusive with the green marker mode, like the
-     marker button stands the eraser down and vice versa. */
+     The eraser button under the green marker button is a plain
+     on/off toggle: while it is on, touching the document erases
+     BOTH kinds of object under the finger — marks and green
+     markers alike (there are no per-target modes). A tap erases
+     one object, and dragging （なぞる） sweeps up everything
+     along the path: a mark is removed on its own, and a green
+     marker is removed as one whole rectangle. Each stroke
+     records one undo snapshot first, so 「元に戻す」 brings back
+     everything the stroke erased. The mode is exclusive with
+     the green marker mode: each button stands the other down. */
   var eraserBtn = document.getElementById('eraserBtn');
-  var eraserState = 0; // 0 off | 1 marks | 2 greens | 3 both
-  var ERASER_NAMES = ['オフ', '印のみ', '緑マーカーのみ', '印と緑マーカー'];
-  function eraserCanMarks(){ return eraserState === 1 || eraserState === 3; }
-  function eraserCanGreens(){ return eraserState === 2 || eraserState === 3; }
-  function setEraserState(n){
-    eraserState = n;
-    if(n > 0){
+  var eraserOn = false;
+  function setEraser(on){
+    eraserOn = on;
+    if(on){
       if(mode === 'green'){
         greenModeBtn.classList.remove('active');
         greenModeBtn.setAttribute('aria-pressed', 'false');
@@ -2396,59 +2423,48 @@
     } else if(mode === 'eraser'){
       mode = 'none';
     }
-    document.body.classList.toggle('mode-eraser', n > 0);
-    eraserBtn.dataset.state = String(n);
-    eraserBtn.classList.toggle('active', n > 0);
-    eraserBtn.setAttribute('aria-pressed', String(n > 0));
-    eraserBtn.setAttribute('aria-label',
-      '消しゴム（現在：' + ERASER_NAMES[n] + '）。押すたびに消せる対象が切り替わります');
+    document.body.classList.toggle('mode-eraser', on);
+    eraserBtn.classList.toggle('active', on);
+    eraserBtn.setAttribute('aria-pressed', String(on));
   }
   eraserBtn.addEventListener('click', function(){
-    var n = (eraserState + 1) % 4;
-    setEraserState(n);
-    /* the toast names the new target each press: with four states
-       on one button, the button's dots alone are easy to misread */
-    toast(n === 0 ? '消しゴムをオフにしました。'
-                  : '消しゴム（' + ERASER_NAMES[n] + '）になりました。');
+    setEraser(!eraserOn);
   });
-  /* Erase whatever the current eraser state allows at a client
-     point. Marks are painted above the green rects, so a mark in
-     reach wins over a marker underneath it; the marker can then
-     be erased with the next pass. findMarkIndexAt is a function
-     declaration from the double-tap section below (hoisted).
-     Undo is batched per stroke: pushEraserUndo records the
-     pre-stroke state only for the first object a stroke erases,
-     so one なぞり drag is a single 「元に戻す」, not one per
-     object it swept up. */
+  /* Erase whatever is at a client point — the eraser always
+     targets both marks and green markers. Marks are painted
+     above the green rects, so a mark in reach wins over a
+     marker underneath it; the marker can then be erased with
+     the next pass. findMarkIndexAt is a function declaration
+     from the double-tap section below (hoisted). Undo is
+     batched per stroke: pushEraserUndo records the pre-stroke
+     state only for the first object a stroke erases, so one
+     なぞり drag is a single 「元に戻す」, not one per object
+     it swept up. */
   function pushEraserUndo(){
     if(eraserStroke && eraserStroke.undoPushed) return;
     pushUndo();
     if(eraserStroke) eraserStroke.undoPushed = true;
   }
   function eraseAt(cx, cy){
-    if(eraserCanMarks()){
-      var idx = findMarkIndexAt(cx, cy);
-      if(idx >= 0){
-        pushEraserUndo();
-        marks.splice(idx, 1);
-        renderMarks();
-        toast('印を消しました。');
-        return true;
-      }
+    var idx = findMarkIndexAt(cx, cy);
+    if(idx >= 0){
+      pushEraserUndo();
+      marks.splice(idx, 1);
+      renderMarks();
+      toast('印を消しました。');
+      return true;
     }
-    if(eraserCanGreens()){
-      var r = stage.getBoundingClientRect();
-      var fx = (cx - r.left) / r.width * 100;
-      var fy = (cy - r.top) / r.height * 100;
-      for(var i = greens.length - 1; i >= 0; i--){
-        var g = greens[i];
-        if(fx >= g.x && fx <= g.x + g.w && fy >= g.y && fy <= g.y + g.h){
-          pushEraserUndo();
-          greens.splice(i, 1);
-          renderGreens();
-          toast('緑マーカーを消しました。');
-          return true;
-        }
+    var r = stage.getBoundingClientRect();
+    var fx = (cx - r.left) / r.width * 100;
+    var fy = (cy - r.top) / r.height * 100;
+    for(var i = greens.length - 1; i >= 0; i--){
+      var g = greens[i];
+      if(fx >= g.x && fx <= g.x + g.w && fy >= g.y && fy <= g.y + g.h){
+        pushEraserUndo();
+        greens.splice(i, 1);
+        renderGreens();
+        toast('緑マーカーを消しました。');
+        return true;
       }
     }
     return false;
@@ -2474,7 +2490,7 @@
       setDrawer(false);
       setPagesPanel(false);
       if(mode === 'green') setMode('green'); // toggle back off
-      if(eraserState > 0) setEraserState(0); // a hidden eraser must not keep erasing
+      if(eraserOn) setEraser(false); // a hidden eraser must not keep erasing
     }
   }
   focusBtn.addEventListener('click', function(){ setFocusMode(!focusMode); });
@@ -2745,23 +2761,20 @@
   window.addEventListener('pointercancel', function(){ eraserStroke = null; });
 
   /* ---------- controls ---------- */
+  /* sheet size changes from these sliders are NOT recorded in
+     the undo history (sheet geometry is outside 「元に戻す」) */
   document.getElementById('widthRange').addEventListener('input', function(){
     var s = getSelected(); if(!s) return;
-    // one undo entry per slider session, not per input tick
-    if(!this._undoPushed){ pushUndo(); this._undoPushed = true; }
     s.w = parseFloat(this.value);
     document.getElementById('widthOut').textContent = Math.round(s.w) + '%';
     renderSheets();
   });
-  document.getElementById('widthRange').addEventListener('change', function(){ this._undoPushed = false; });
   document.getElementById('heightRange').addEventListener('input', function(){
     var s = getSelected(); if(!s) return;
-    if(!this._undoPushed){ pushUndo(); this._undoPushed = true; }
     s.h = parseFloat(this.value);
     document.getElementById('heightOut').textContent = Math.round(s.h) + '%';
     renderSheets();
   });
-  document.getElementById('heightRange').addEventListener('change', function(){ this._undoPushed = false; });
   document.getElementById('alphaRange').addEventListener('input', function(){
     density = parseFloat(this.value);
     document.getElementById('alphaOut').textContent = this.value + '%';
@@ -2769,8 +2782,10 @@
   });
   document.querySelectorAll('[data-preset]').forEach(function(b){
     b.addEventListener('click', function(){
+      /* with no sheet selected the preset CREATES one — adding a
+         sheet stays undoable, so that branch records history.
+         Resizing / repositioning an existing sheet does not. */
       var s = getSelected(); if(!s){ pushUndo(); addSheet(4, 10, 92, 40); return; }
-      pushUndo();
       var p = b.dataset.preset;
       if(p === 'full'){ s.x = 0; s.y = 0; s.w = 100; s.h = 100; }
       if(p === 'half'){ s.w = 92; s.h = 46; s.x = Math.min(s.x, 8); s.y = Math.min(s.y, 54); }
@@ -2885,6 +2900,21 @@
     document.body.classList.toggle('hide-peek', on);
   });
 
+  /* ---------- page nav position toggle ----------
+     Default OFF: the page-nav pill sits in the bottom-right
+     corner and the eye button in the bottom-left. ON puts
+     .nav-left on <body>: the pill moves to the bottom-left
+     corner and the eye button stacks directly above it (see
+     the nav-left CSS rules). Purely a display setting — page
+     turning itself, including the flick on the pill, is
+     untouched. */
+  var navSideToggle = document.getElementById('navSideToggle');
+  navSideToggle.addEventListener('click', function(){
+    var on = navSideToggle.getAttribute('aria-checked') === 'true';
+    navSideToggle.setAttribute('aria-checked', String(!on));
+    document.body.classList.toggle('nav-left', !on);
+  });
+
   /* ---------- confirmation dialog （はい／いいえ） ----------
      One shared in-page dialog for every destructive action
      (the sandboxed page has no native confirmation). askYesNo
@@ -2959,16 +2989,15 @@
      sheets into every page exactly like toggling it by hand),
      the dotted backdrop back ON,
      the warm filter back to 20%, the peek (eye) button back
-     to shown,
+     to shown, the page-nav position back to the bottom-right,
      and the theme back to its default システムの設定に合わせる.
-     The sheet-size part goes through the undo history like the
-     size sliders and presets do. Like the clear-all buttons
-     above, it asks はい／いいえ first. */
+     Like the clear-all buttons above, it asks はい／いいえ
+     first. (The sheet-size reset is not recorded in the undo
+     history — sheet geometry is outside 「元に戻す」.) */
   function doResetSettings(){
     var s = getSelected();
     if(s){
-      pushUndo();
-      s.w = 60; s.h = 30;
+      s.w = 60; s.h = 30; s.c = 'red';
     }
     toggle.setAttribute('aria-checked', 'true');
     document.body.classList.remove('sheets-off');
@@ -3001,6 +3030,8 @@
     applyWarmth();
     peekToggle.setAttribute('aria-checked', 'true');
     document.body.classList.remove('hide-peek');
+    navSideToggle.setAttribute('aria-checked', 'false');
+    document.body.classList.remove('nav-left');
     setThemeMode('system');
     toast('設定をすべてデフォルトに戻しました。');
   }
@@ -3354,7 +3385,7 @@
   document.getElementById('nextPageFab').addEventListener('click', goNextPage);
 
   /* ---------- page turning by flicking on the page nav ----------
-     A quick sideways flick ON the bottom-right page-nav pill turns
+     A quick sideways flick ON the page-nav pill turns
      the page: flick left for the next page, right for the previous
      one — the same directions a flick on the document used to use.
      The document itself no longer turns pages on a flick, so a
