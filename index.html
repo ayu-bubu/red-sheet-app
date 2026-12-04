@@ -344,6 +344,19 @@
     position:absolute;left:50%;top:8px;transform:translateX(-50%);
     width:44px;height:6px;border-radius:99px;background:rgba(120,0,0,.35);pointer-events:none;
   }
+  /* the badge a screen-pinned sheet wears (see the sheet-pin
+     section in the script): a small pin medallion in the
+     bottom-right corner — the corner left clear of resize
+     handles in both handedness modes — shown only while the
+     sheet carries the .pinned class. Like the grip it never
+     takes pointer events, so it cannot disturb the drag. */
+  .sheet .pin-badge{
+    position:absolute;right:5px;bottom:5px;width:20px;height:20px;border-radius:50%;
+    background:var(--panel);color:var(--red);box-shadow:0 1px 4px rgba(0,0,0,.35);
+    display:none;align-items:center;justify-content:center;pointer-events:none;z-index:3;
+  }
+  .sheet.pinned .pin-badge{display:flex}
+  .sheet .pin-badge svg{width:12px;height:12px;flex:none}
   .sheet .handle{
     position:absolute;width:32px;height:32px;touch-action:none;z-index:2;
     display:none;align-items:center;justify-content:center;
@@ -1035,7 +1048,7 @@
   .confirm-btns{display:flex;gap:8px}
   .confirm-btns .btn{flex:1;justify-content:center}
 
-  /* ---------- long-press radial menu （シートの追加・削除） ----------
+  /* ---------- long-press radial menu （シートの追加・削除・固定） ----------
      Holding a finger (or the mouse) on the document — anywhere
      except on a sheet — for about 0.3 seconds opens this menu,
      centred on the pressed point like Pinterest's long-press
@@ -1083,6 +1096,12 @@
   .radial-menu .rm-btn.hot{transform:translate(-50%,-50%) scale(1.2)}
   .radial-menu .rm-btn.add.hot{background:var(--red-dark)}
   .radial-menu .rm-btn.del.hot{background:var(--red);color:#fff}
+  /* 「固定」 button: while the context sheet is pinned to the
+     screen the button stays filled dark (and its label reads
+     固定中), so the state is visible before it is tapped again
+     to release the pin */
+  .rm-btn.pin.on{background:var(--ink);color:var(--bg)}
+  .radial-menu .rm-btn.pin.hot{background:var(--red);color:#fff}
   /* 「選択中以外を全て削除」 button (strip-style layouts only,
      see rmIsMultiPageMode in the script): a wide pill instead
      of a circle, because its label needs two lines to say what
@@ -1448,15 +1467,15 @@
     </div>
     <div class="help-group">
       <h4 class="help-title">横並び・縦並び表示</h4>
-      <p class="help-desc">「設定」の「表示モード」を「横並び」にすると、ページ切り替えではなく、紙を横に並べたようにすべてのページがつながって表示されます。「縦並び」はその縦版で、ページが上下につながって表示されます。1本指ドラッグで動かし、ピンチで拡大・縮小できます。右下の ‹ › ボタンを押すと、そのページが真ん中に来るように移動します。右下のページ表示は、ドラッグで移動した時も、今見ているページに合わせて切り替わります。ページ同士の間隔は「設定」の「ページの間隔（横並び・縦並び）」スライダーで調整できます。印・緑マーカー・ペン・赤シートは、横並び・縦並び表示でもページごとにそのまま使えます。赤シートは、初期状態では1ページ目にだけ表示され、2ページ目以降には出ません（シートを動かしたり大きさを変えたりしたページや、自分でシートを追加したページでは、そのシートがそのまま表示されます）。</p>
+      <p class="help-desc">「設定」の「表示モード」を「横並び」にすると、ページ切り替えではなく、紙を横に並べたようにすべてのページがつながって表示されます。「縦並び」はその縦版で、ページが上下につながって表示されます。1本指ドラッグで動かし、ピンチで拡大・縮小できます。指を弾くようにスワイプすると、その勢いでしばらく流れ続けてから止まります（強く弾くほど速く・遠くまで進みます。流れ始めたあとに画面に触ると、その場所で止まります）。全体が画面に収まる小さいズームでは、横並びは上下の中心が、縦並びは左右の中心が真ん中に固定されるので、スクロール中に横（縦）ブレしません。右下の ‹ › ボタンを押すと、そのページが真ん中に来るように移動します。右下のページ表示は、ドラッグで移動した時も、今見ているページに合わせて切り替わります。ページ同士の間隔は「設定」の「ページの間隔（横並び・縦並び）」スライダーで調整できます。印・緑マーカー・ペン・赤シートは、横並び・縦並び表示でもページごとにそのまま使えます。赤シートは、初期状態では1ページ目にだけ表示され、2ページ目以降には出ません（シートを動かしたり大きさを変えたりしたページや、自分でシートを追加したページでは、そのシートがそのまま表示されます）。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">シート（赤シート）</h4>
       <p class="help-desc">隠したい場所に赤シートをドラッグして、大きさを合わせます（シートは画像の外にも引き出せます）。大きさや濃さは「設定」で変更できます。「シートを追加」すると、新しいシートは今見えている画面の真ん中に追加されます。赤シートを重ねると、赤・オレンジ色の字が見えなくなります。</p>
     </div>
     <div class="help-group">
-      <h4 class="help-title">長押しメニュー（シートの追加・削除）</h4>
-      <p class="help-desc">シート以外の場所を0.3秒ほど長押しすると、押した場所を中心に丸いメニューが開きます。そのまま指を「追加」や「削除」のボタンまでスワイプして離すと、その場で選べます（選べるボタンは指が近づくと大きくなります）。指を離してもメニューは開いたままになるので、ボタンをタップして選ぶこともできます。「追加」を選ぶと、長押しした場所に新しいシートが追加されます。「削除」は選択中のシートを消します。横並び・縦並び表示のときは「選択中以外を全て削除」も表示され、選ぶと、選択中のシート以外のシートがすべてのページから削除されます（削除したシートは「元に戻す」で戻せます）。横並び・縦並び表示で、長押ししたページ自身にシートが無いときは、そのページの上に重なって置かれているシートが削除の対象になります。真ん中の × ボタンか、メニューの外側をタップすると閉じます。</p>
+      <h4 class="help-title">長押しメニュー（シートの追加・削除・固定）</h4>
+      <p class="help-desc">シート以外の場所を0.3秒ほど長押しすると、押した場所を中心に丸いメニューが開きます。そのまま指をボタンまでスワイプして離すと、その場で選べます（選べるボタンは指が近づくと大きくなります）。指を離してもメニューは開いたままになるので、ボタンをタップして選ぶこともできます。「追加」を選ぶと、長押しした場所に新しいシートが追加されます。「削除」は選択中のシートを消します。「固定」を選ぶと、選択中のシートが今ある画面上の位置と大きさのまま固定されます。固定したシートは、横並び・縦並びでページをスワイプして移動したり、拡大・縮小したりしても、画面の同じ場所に貼り付いたままになります（例えば真ん中に置いて固定すれば、ページを送ってもずっと真ん中に残ります）。固定中はシートの右下にピンの印が付き、メニューのボタンは「固定中」と表示されます。もう一度選ぶと固定が解除され、シートはその時点での位置のままページ側に戻ります。固定したシートをドラッグして動かしたり大きさを変えたりすると、離した場所が新しい固定位置になります。横並び・縦並び表示のときは「選択中以外を全て削除」も表示され、選ぶと、選択中のシート以外のシートがすべてのページから削除されます（削除したシートは「元に戻す」で戻せます）。横並び・縦並び表示で、長押ししたページ自身にシートが無いときは、そのページの上に重なって置かれているシートが削除の対象になります。真ん中の × ボタンか、メニューの外側をタップすると閉じます。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">拡大・縮小とスクロール</h4>
@@ -1542,12 +1561,16 @@
   </div>
 </div>
 
-<!-- ===== long-press radial menu （シートの追加・削除） ===== -->
+<!-- ===== long-press radial menu （シートの追加・削除・固定） ===== -->
 <div class="radial-menu" id="radialMenu" hidden role="menu" aria-label="シートのメニュー">
   <div class="rm-orbit" id="rmOrbit" aria-hidden="true"></div>
   <button class="rm-btn add" type="button" id="rmAdd" role="menuitem" aria-label="シートを追加">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 9v6M9 12h6"/></svg>
     <span class="rm-label">追加</span>
+  </button>
+  <button class="rm-btn pin" type="button" id="rmPin" role="menuitem" aria-label="シートを画面に固定">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+    <span class="rm-label">固定</span>
   </button>
   <button class="rm-btn del" type="button" id="rmDel" role="menuitem" aria-label="選択中のシートを削除">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l.9 12.2A2 2 0 0 0 9.4 21h5.2a2 2 0 0 0 2-1.8L17.5 7"/><path d="M10 11v6M14 11v6"/></svg>
@@ -1902,6 +1925,10 @@
     panStart = null;
     pinchStart = null;
     pinchActive = false;
+    /* a flick's glide never outlives an overlay either
+       (stopInertia is a function declaration from the pan
+       section below, hoisted into this scope) */
+    stopInertia();
     dtDown = null; dtLast = null;
     eraserStroke = null;
     /* a pending long-press or an open radial menu never
@@ -2310,7 +2337,7 @@
   var sharedSheets = null;
   var sharedSelectedId = null;
   function cloneSheets(arr){
-    return (arr || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red', def: !!s.def }; });
+    return (arr || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red', def: !!s.def, pin: clonePin(s.pin) }; });
   }
   /* Sheet density, 0–200% on the slider, starting at 100%.
      Layered model: every full 100% is one whole film, and the
@@ -2511,14 +2538,15 @@
     for(var i=0;i<olds.length;i++) olds[i].remove();
     sheets.forEach(function(s){
       var el = document.createElement('div');
-      el.className = 'sheet' + (s.id === selectedId ? ' selected' : '');
+      el.className = 'sheet' + (s.id === selectedId ? ' selected' : '') + (s.pin ? ' pinned' : '');
       el.dataset.id = s.id;
       el.style.left = s.x + '%';
       el.style.top = s.y + '%';
       el.style.width = s.w + '%';
       el.style.height = s.h + '%';
       el.innerHTML = '<span class="film" style="background:' + filmColor() + '"></span><span class="grip"></span>' +
-        sheetHandlesHTML();
+        sheetHandlesHTML() +
+        '<span class="pin-badge" aria-hidden="true">' + PIN_BADGE_SVG + '</span>';
       stage.appendChild(el);
       attachSheetEvents(el, s);
     });
@@ -2530,6 +2558,119 @@
     document.getElementById('heightRange').value = Math.round(s.h);
     document.getElementById('widthOut').textContent = Math.round(s.w) + '%';
     document.getElementById('heightOut').textContent = Math.round(s.h) + '%';
+  }
+
+  /* ---------- sheet screen-pin （固定） ----------
+     A sheet can be pinned to the SCREEN from the long-press
+     menu's 「固定」 item (see toggleRmSheetPin in the radial
+     menu section): from then on it is glued to the exact spot
+     — and the exact on-screen size — it occupied when pinned,
+     no matter how the view pans, zooms or flick-glides
+     underneath it, until the pin is released. Place it in the
+     middle of the screen and pin it, and it stays in the
+     middle while pages are swiped past in 横並び・縦並び.
+     The pin is stored on the sheet itself as `pin`: the
+     sheet's centre and size as fractions of the viewport
+     ({fx, fy, fw, fh} — of the stage-scroll box, so it means
+     the same thing in every display mode). The sheet's
+     page-% geometry stays the single source the renderers
+     draw from; syncPinnedSheets (called from applyPan, which
+     every pan / pinch / zoom / glide funnels through) simply
+     recomputes that geometry on every view change so the
+     sheet's SCREEN rect comes out identical. Releasing the
+     pin keeps the last computed geometry, so the sheet stays
+     exactly where it was on screen, expressed in its owner
+     page's coordinates — the same "sheet lying over another
+     page" state a cross-page drag already produces. Pinning
+     is placement, like moving a sheet: it is NOT recorded in
+     the undo history, and the undo restore keeps a live
+     sheet's pin (see restoreSheets). Dragging or resizing a
+     pinned sheet re-anchors the pin to wherever the sheet
+     was left (see the refreshPinAnchor calls in the drag /
+     resize handlers), so a pinned sheet can still be
+     repositioned on the screen by hand. */
+  var PIN_BADGE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
+  function clonePin(p){
+    return p ? { fx: p.fx, fy: p.fy, fw: p.fw, fh: p.fh } : null;
+  }
+  /* The pin anchor of the sheet element as it currently sits
+     on screen: its centre and size as fractions of the
+     viewport. Null when there is nothing measurable. */
+  function pinAnchorOf(el){
+    if(!el) return null;
+    var r = el.getBoundingClientRect();
+    var vr = scroll.getBoundingClientRect();
+    if(!r.width || !r.height || !vr.width || !vr.height) return null;
+    return {
+      fx: (r.left + r.width / 2 - vr.left) / vr.width,
+      fy: (r.top + r.height / 2 - vr.top) / vr.height,
+      fw: r.width / vr.width,
+      fh: r.height / vr.height
+    };
+  }
+  /* Re-anchor a pinned sheet to the screen spot its element
+     occupies right now (called when a drag / resize of the
+     sheet ends, so the pin follows the sheet to its new
+     resting place instead of snapping it back). */
+  function refreshPinAnchor(s, el){
+    if(!s || !s.pin) return;
+    var a = pinAnchorOf(el);
+    if(a) s.pin = a;
+  }
+  /* Rewrite sheet s's page-% geometry so its on-screen rect
+     is exactly the pinned one: centre at (pin.fx, pin.fy) of
+     the viewport, size (pin.fw, pin.fh) of it. frameRect is
+     the live client rect of the sheet's coordinate frame —
+     the stage in single mode, the sheet's owner page box in
+     the strip layouts. */
+  function applyPinGeometry(s, frameRect, vr){
+    if(!frameRect.width || !frameRect.height) return;
+    var cx = vr.left + s.pin.fx * vr.width;
+    var cy = vr.top + s.pin.fy * vr.height;
+    var wpx = s.pin.fw * vr.width;
+    var hpx = s.pin.fh * vr.height;
+    s.x = (cx - wpx / 2 - frameRect.left) / frameRect.width * 100;
+    s.y = (cy - hpx / 2 - frameRect.top) / frameRect.height * 100;
+    s.w = wpx / frameRect.width * 100;
+    s.h = hpx / frameRect.height * 100;
+  }
+  /* Recompute every pinned sheet's geometry for the view as
+     it stands now and repaint it in place. Runs from
+     applyPan, so pans, pinches, zooms, page jumps, the flick
+     glide and window resizes all keep pinned sheets glued to
+     the screen. Sheets whose page is not on screen (single
+     mode showing another page) are simply not rendered and
+     are picked up again when their page returns. */
+  function syncPinnedSheets(){
+    var vr = scroll.getBoundingClientRect();
+    if(!vr.width || !vr.height) return;
+    if(isStripMode()){
+      var wraps = null;
+      var els = stripSheetLayer.children;
+      for(var i = 0; i < els.length; i++){
+        var el = els[i];
+        var s = el._sheet, pg = el._pg;
+        if(!s || !s.pin || !pg) continue;
+        if(!wraps) wraps = stripWraps();
+        var wrap = wraps[pages.indexOf(pg)];
+        if(!wrap) continue;
+        applyPinGeometry(s, wrap.getBoundingClientRect(), vr);
+        stripSheetPlace(el, pg, s);
+      }
+    } else {
+      var sr = stage.getBoundingClientRect();
+      if(!sr.width || !sr.height) return;
+      for(var k = 0; k < sheets.length; k++){
+        var sh = sheets[k];
+        if(!sh || !sh.pin) continue;
+        applyPinGeometry(sh, sr, vr);
+        var el2 = stage.querySelector('.sheet[data-id="' + sh.id + '"]');
+        if(el2){
+          el2.style.left = sh.x + '%'; el2.style.top = sh.y + '%';
+          el2.style.width = sh.w + '%'; el2.style.height = sh.h + '%';
+        }
+      }
+    }
   }
 
   /* Select a sheet WITHOUT re-rendering: renderSheets() destroys and
@@ -2602,6 +2743,10 @@
         el.style.left = s.x + '%'; el.style.top = s.y + '%';
       }
       function up(){
+        /* a pinned sheet dragged by hand re-anchors its pin
+           to the spot it was dropped at (see the sheet-pin
+           section); an unpinned sheet ignores this */
+        if(s.pin) refreshPinAnchor(s, el);
         unregisterDragCancel(up);
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
@@ -2660,6 +2805,9 @@
           syncSizeControls();
         }
         function up(){
+          /* a pinned sheet resized by hand re-anchors its
+             pin (new screen spot AND new screen size) */
+          if(s.pin) refreshPinAnchor(s, el);
           unregisterDragCancel(up);
           window.removeEventListener('pointermove', move);
           window.removeEventListener('pointerup', up);
@@ -2882,7 +3030,7 @@
           marks: (p.marks || []).map(function(m){ return { id: m.id, x: m.x, y: m.y }; }),
           greens: (p.greens || []).map(function(g){ return { id: g.id, x: g.x, y: g.y, w: g.w, h: g.h }; }),
           pens: (p.pens || []).map(function(st){ return { id: st.id, w: st.w, pts: (st.pts || []).map(function(pt){ return [pt[0], pt[1]]; }) }; }),
-          sheets: (p.sheets || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red', def: !!s.def }; }),
+          sheets: (p.sheets || []).map(function(s){ return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red', def: !!s.def, pin: clonePin(s.pin) }; }),
           selectedSheetId: (p.selectedSheetId != null ? p.selectedSheetId : null)
         };
       }),
@@ -2911,10 +3059,11 @@
   function clearUndo(){ undoStack.length = 0; redoStack.length = 0; updateUndoBtn(); }
   /* Restore the SET of sheets from a snapshot while keeping the
      geometry of the live ones: a sheet that exists both in the
-     snapshot and right now keeps its current position, size and
-     colour (sheet moves / resizes are not undoable, so an undo
-     must never drag a sheet back to where it was when the
-     snapshot was taken). Sheets only in the snapshot come back
+     snapshot and right now keeps its current position, size,
+     colour and screen-pin state (sheet moves / resizes — and
+     pinning, which is the same kind of placement — are not
+     undoable, so an undo must never drag a sheet back to where
+     it was when the snapshot was taken). Sheets only in the snapshot come back
      with their snapshotted geometry (an undone deletion), and
      sheets only in the live set disappear (an undone addition). */
   function restoreSheets(snapSheets, curSheets){
@@ -2922,8 +3071,8 @@
     return (snapSheets || []).map(function(s){
       var live = null;
       for(var i = 0; i < cur.length; i++){ if(cur[i].id === s.id){ live = cur[i]; break; } }
-      if(live) return { id: s.id, x: live.x, y: live.y, w: live.w, h: live.h, c: live.c || s.c || 'red', def: !!live.def };
-      return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red', def: !!s.def };
+      if(live) return { id: s.id, x: live.x, y: live.y, w: live.w, h: live.h, c: live.c || s.c || 'red', def: !!live.def, pin: clonePin(live.pin) };
+      return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, c: s.c || 'red', def: !!s.def, pin: clonePin(s.pin) };
     });
   }
   /* Apply one snapshot to the live state and repaint. Shared by
@@ -4133,6 +4282,31 @@
     var keep = 48; // always leave at least this much of the document on screen
     panX = Math.max(-(w - keep), Math.min(vw - keep, panX));
     panY = Math.max(-(h - keep), Math.min(vh - keep, panY));
+    /* 横並び at a small zoom the whole strip fits inside the
+       viewport height, so there is nothing to pan to vertically —
+       yet the loose clamp above still let every stray vertical
+       wobble of a horizontal swipe shift the strip up and down.
+       While the strip fits, pin its vertical centre to the
+       viewport's middle instead. Every pan path (drag, pinch,
+       zoom, the flick glide) funnels through here, so the pin
+       holds for all of them; once the strip grows taller than
+       the viewport, vertical panning works as before. */
+    if(displayMode === 'strip' && h <= vh){
+      panY = (vh - h) / 2;
+    }
+    /* 縦並び is the mirror image: at a small zoom the whole
+       strip fits inside the viewport width, so there is
+       nothing to pan to horizontally — yet the loose clamp
+       above still let every stray horizontal wobble of a
+       vertical swipe shift the strip left and right. While
+       the strip fits, pin its horizontal centre to the
+       viewport's middle instead, through the same funnel, so
+       the pin holds for drags, pinches, zooms and the flick
+       glide alike; once the strip grows wider than the
+       viewport, horizontal panning works as before. */
+    if(displayMode === 'vstrip' && w <= vw){
+      panX = (vw - w) / 2;
+    }
   }
   function applyPan(){
     var el = viewEl();
@@ -4145,8 +4319,16 @@
        In single mode the displayed page is the current page by
        construction, so there is nothing to sync. */
     if(isStripMode()) syncStripCurrentFromView();
+    /* a screen-pinned sheet （固定） is glued to the screen,
+       not to its page: recompute its geometry for the view
+       as it stands now, so it keeps its pinned screen spot
+       and size through this pan / zoom / glide (see
+       syncPinnedSheets in the sheets section — a hoisted
+       function declaration) */
+    if(typeof syncPinnedSheets === 'function') syncPinnedSheets();
   }
   function centerStage(){
+    stopInertia();
     if(isStripMode()){ centerStripView(); return; }
     panX = (scroll.clientWidth - stage.offsetWidth) / 2;
     panY = (scroll.clientHeight - stage.offsetHeight) / 2;
@@ -4161,6 +4343,7 @@
      screen: the viewport centre for the +/− buttons, the midpoint
      between the two fingers for a pinch. */
   function setZoom(z, ax, ay){
+    stopInertia();
     var vr = scroll.getBoundingClientRect();
     if(ax === undefined){ ax = vr.left + vr.width / 2; ay = vr.top + vr.height / 2; }
     var r = viewEl().getBoundingClientRect();
@@ -4183,8 +4366,91 @@
      two fingers on every move, so the document zooms into — and
      follows — the spot between the fingers, like a drawing app. */
   var pointers = new Map();
-  var panStart = null;   // {x, y, px, py} for one-finger background drag
+  var panStart = null;   // {x, y, px, py, samples} for one-finger background drag
   var pinchStart = null; // {dist, zoom, fx, fy} fractions of the stage under the pinch centre
+
+  /* ---------- flick inertia （横並び・縦並び only) ----------
+     In the strip layouts a pan used to stop dead the moment
+     the finger lifted, however hard the user had flicked.
+     Now the pan keeps a short trail of recent positions
+     (panStart.samples); on release the flick's velocity is
+     measured from that trail, boosted a little so a flick
+     feels eager rather than literal, and the view glides on
+     under its own momentum, easing out exponentially until
+     it settles — the harder the flick, the faster and
+     farther it travels. The glide runs on requestAnimationFrame
+     and goes through the same clampPan / applyPan as a live
+     drag, so it stops cleanly at the strip's edges and the
+     pager's current page follows it live. Anything that
+     takes over the view — a new touch, a pinch, a zoom, a
+     page jump, an overlay opening — stops the glide first
+     (see stopInertia's callers). Single-page mode is
+     deliberately unchanged: there a pan is a small nudge of
+     one page, not travel across a row of pages. A pointer
+     CANCEL never launches a glide (the system took the
+     finger away; the user did not flick), and users who
+     prefer reduced motion get no glide at all. */
+  var inertiaState = null; // {vx, vy, last} velocity in px per ms
+  var inertiaRaf = 0;
+  function stopInertia(){
+    inertiaState = null;
+    if(inertiaRaf){ cancelAnimationFrame(inertiaRaf); inertiaRaf = 0; }
+  }
+  function inertiaStep(now){
+    inertiaRaf = 0;
+    var s = inertiaState;
+    if(!s) return;
+    var dt = now - s.last;
+    s.last = now;
+    if(!(dt > 0)) dt = 16;
+    if(dt > 50) dt = 50; // a stalled frame must not teleport the view
+    var nx = panX + s.vx * dt, ny = panY + s.vy * dt;
+    panX = nx; panY = ny;
+    clampPan(); applyPan();
+    if(panX !== nx) s.vx = 0; // ran into the strip's edge on this axis
+    if(panY !== ny) s.vy = 0;
+    var decay = Math.exp(-dt / 240); // ease-out: ~63% of speed shed per 240ms
+    s.vx *= decay; s.vy *= decay;
+    if((s.vx === 0 && s.vy === 0) || Math.abs(s.vx) < 0.02 && Math.abs(s.vy) < 0.02){
+      inertiaState = null;
+      return;
+    }
+    inertiaRaf = requestAnimationFrame(inertiaStep);
+  }
+  function startInertia(vx, vy){
+    stopInertia();
+    inertiaState = { vx: vx, vy: vy, last: performance.now() };
+    inertiaRaf = requestAnimationFrame(inertiaStep);
+  }
+  /* The release velocity of a finished pan, in px per ms,
+     measured from the oldest sample still inside the last
+     120ms up to the lift point itself — older motion (a slow
+     drag that happened to end in a twitch, or a hold before
+     the flick) does not count. Returns null when there is
+     not enough trail to judge, or the flick is too gentle
+     to be worth gliding. The measured speed is boosted by
+     1.35 and capped, so a hard flick travels noticeably
+     farther than the finger's own speed would carry it,
+     without ever turning wild. */
+  function panReleaseVelocity(pan, ev){
+    if(!pan || !pan.samples || !pan.samples.length) return null;
+    var now = performance.now();
+    var start = null;
+    for(var i = 0; i < pan.samples.length; i++){
+      if(now - pan.samples[i].t <= 120){ start = pan.samples[i]; break; }
+    }
+    if(!start) start = pan.samples[pan.samples.length - 1];
+    var dt = now - start.t;
+    if(dt < 16) return null;
+    var vx = (ev.clientX - start.x) / dt;
+    var vy = (ev.clientY - start.y) / dt;
+    var speed = Math.sqrt(vx * vx + vy * vy);
+    if(speed < 0.3) return null; // a gentle drag: stop where it was left
+    var boosted = speed * 1.35, capped = Math.min(boosted, 4.2);
+    var k = capped / speed;
+    return { vx: vx * k, vy: vy * k };
+  }
+
   function pinchGeom(){
     var pts = Array.from(pointers.values());
     var cx = (pts[0].x + pts[1].x) / 2, cy = (pts[0].y + pts[1].y) / 2;
@@ -4193,8 +4459,12 @@
   }
   scroll.addEventListener('pointerdown', function(ev){
     if(overlayOpen) return; // menu open: document is inert
+    stopInertia(); // a fresh touch catches the view wherever the glide had taken it
     pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, sheet: !!ev.target.closest('.sheet') });
     if(pointers.size === 2){
+      /* two fingers are a pinch, always: the sheet drags stand
+         down via pinchActive and the pinch machinery owns the
+         gesture, so zoom keeps priority and sheets stay put */
       pinchActive = true;
       panStart = null;
       var g = pinchGeom();
@@ -4204,7 +4474,8 @@
         fx: (g.cx - r.left) / r.width, fy: (g.cy - r.top) / r.height
       };
     } else if(pointers.size === 1 && !ev.target.closest('.sheet') && mode === 'none'){
-      panStart = { x: ev.clientX, y: ev.clientY, px: panX, py: panY, t: Date.now() };
+      panStart = { x: ev.clientX, y: ev.clientY, px: panX, py: panY, t: Date.now(),
+        samples: [{ x: ev.clientX, y: ev.clientY, t: performance.now() }] };
     }
   });
   window.addEventListener('pointermove', function(ev){
@@ -4225,28 +4496,50 @@
       panX = panStart.px + (ev.clientX - panStart.x);
       panY = panStart.py + (ev.clientY - panStart.y);
       clampPan(); applyPan();
+      /* trail the finger for the release-velocity measure:
+         only the last ~150ms matters, older samples are dropped */
+      if(panStart.samples){
+        var nowM = performance.now();
+        panStart.samples.push({ x: ev.clientX, y: ev.clientY, t: nowM });
+        while(panStart.samples.length > 2 && nowM - panStart.samples[0].t > 150){
+          panStart.samples.shift();
+        }
+      }
     }
   }, { passive: false });
-  function endPointer(ev){
+  function endPointer(ev, cancelled){
     if(!pointers.has(ev.pointerId)) return;
+    var finishedPan = (pointers.size === 1) ? panStart : null;
     pointers.delete(ev.pointerId);
     if(pointers.size < 2){ pinchActive = false; pinchStart = null; }
     if(pointers.size === 1){
       // re-anchor the pan on the remaining finger so the view doesn't
       // jump — unless that finger is holding a sheet, which has its
       // own drag and must not also pan the document, or a draw /
-      // erase mode owns the finger instead of the pan
+      // erase mode owns the finger instead of the pan. The fresh
+      // panStart starts a fresh sample trail, so a pinch's motion
+      // can never leak into a later flick's velocity.
       var entry = Array.from(pointers.entries())[0];
-      panStart = (entry[1].sheet || mode !== 'none') ? null : { x: entry[1].x, y: entry[1].y, px: panX, py: panY, t: Date.now() };
+      panStart = (entry[1].sheet || mode !== 'none') ? null : { x: entry[1].x, y: entry[1].y, px: panX, py: panY, t: Date.now(),
+        samples: [{ x: entry[1].x, y: entry[1].y, t: performance.now() }] };
     } else if(pointers.size === 0){
       // a sideways drag on the document is just a pan — page
       // turning by flick happens on the page-nav pill instead
       // (see the page-nav flick section further down)
       panStart = null;
+      /* 横並び・縦並び： a real flick (not a cancel, not a
+         sheet drag — those never set panStart) hands its
+         velocity to the glide, so the strip keeps flowing
+         after the finger lifts and eases to a stop */
+      if(!cancelled && finishedPan && isStripMode() &&
+         !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
+        var vel = panReleaseVelocity(finishedPan, ev);
+        if(vel) startInertia(vel.vx, vel.vy);
+      }
     }
   }
-  window.addEventListener('pointerup', endPointer);
-  window.addEventListener('pointercancel', endPointer);
+  window.addEventListener('pointerup', function(ev){ endPointer(ev, false); });
+  window.addEventListener('pointercancel', function(ev){ endPointer(ev, true); });
 
   /* ---------- file loading ---------- */
   // centre the document once the image element has its real size
@@ -5043,6 +5336,7 @@
      along y and the strip (one page wide) along x. */
   function centerStripView(){
     if(!isStripMode()) return;
+    stopInertia();
     layoutStrip();
     if(displayMode === 'vstrip'){
       var g = stripPageGeom(Math.max(0, Math.min(currentPageIdx, pages.length - 1)));
@@ -5277,12 +5571,13 @@
     var selId = (!sheetPerPage && sharedSelectedId != null) ? sharedSelectedId : pg.selectedSheetId;
     arr.forEach(function(s){
       var el = document.createElement('div');
-      el.className = 'sheet' + (s.id === selId ? ' selected' : '');
+      el.className = 'sheet' + (s.id === selId ? ' selected' : '') + (s.pin ? ' pinned' : '');
       el.dataset.id = s.id;
       el.dataset.page = idx;
       el._pg = pg; el._sheet = s;
       el.innerHTML = '<span class="film" style="background:' + filmColor() + '"></span><span class="grip"></span>' +
-        sheetHandlesHTML();
+        sheetHandlesHTML() +
+        '<span class="pin-badge" aria-hidden="true">' + PIN_BADGE_SVG + '</span>';
       stripSheetLayer.appendChild(el);
       stripSheetPlace(el, pg, s);
       attachStripSheetEvents(el, s, pg, wrap);
@@ -5327,7 +5622,13 @@
       var rect = wrap.getBoundingClientRect();
       var startX = ev.clientX, startY = ev.clientY;
       var ox = s.x, oy = s.y;
+      var myId = ev.pointerId;
       function move(e){
+        /* only this drag's own finger moves the sheet: a
+           second finger's motion belongs to the pan / pinch
+           machinery, which stands this drag down via
+           pinchActive while it lasts */
+        if(e.pointerId !== myId) return;
         if(pinchActive || anyOverlayOpen()) return;
         var dx = (e.clientX - startX) / rect.width * 100;
         var dy = (e.clientY - startY) / rect.height * 100;
@@ -5348,7 +5649,16 @@
         s.y = Math.min(hiY, Math.max(loY, oy + dy));
         stripSheetPlace(el, pg, s);
       }
-      function up(){
+      function up(e){
+        /* another finger lifting must not end this drag
+           (the drag-cancel registry calls up() with no event,
+           which always passes) */
+        if(e && e.pointerId !== undefined && e.pointerId !== myId) return;
+        /* a pinned sheet dragged by hand re-anchors its pin
+           to the spot it was dropped at — read from the
+           element BEFORE the shared-mode re-render below
+           rebuilds it (see the sheet-pin section) */
+        if(s.pin) refreshPinAnchor(s, el);
         unregisterDragCancel(up);
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
@@ -5392,6 +5702,10 @@
           syncSizeControls();
         }
         function up(){
+          /* a pinned sheet resized by hand re-anchors its
+             pin (new screen spot AND new screen size), read
+             before the shared-mode re-render below */
+          if(s.pin) refreshPinAnchor(s, el);
           unregisterDragCancel(up);
           window.removeEventListener('pointermove', move);
           window.removeEventListener('pointerup', up);
@@ -5727,7 +6041,7 @@
   });
   window.addEventListener('pointercancel', function(){ stripEraserStroke = null; });
 
-  /* ---------- long-press radial menu （シートの追加・削除） ----------
+  /* ---------- long-press radial menu （シートの追加・削除・固定） ----------
      Holding one finger (or the mouse) still on the document —
      anywhere EXCEPT on a sheet — for 0.3 seconds opens a round
      menu centred on the pressed point, Pinterest-style: an
@@ -5754,12 +6068,16 @@
      at the pressed point (on the pressed page in 横並び）,
      and 「削除」 deletes the selected sheet of the pressed
      page; both go through the same undo snapshots as the
-     settings drawer's add / delete buttons. */
+     settings drawer's add / delete buttons. 「固定」 pins
+     that same selected sheet to its current screen spot (or
+     releases the pin) — placement, not an edit, so it takes
+     no snapshot (see the sheet-pin section). */
   var LP_HOLD_MS = 300;
   var RM_RADIUS = 86;
   var radialMenu = document.getElementById('radialMenu');
   var rmOrbit = document.getElementById('rmOrbit');
   var rmAddBtn = document.getElementById('rmAdd');
+  var rmPinBtn = document.getElementById('rmPin');
   var rmDelBtn = document.getElementById('rmDel');
   var rmDelOthersBtn = document.getElementById('rmDelOthers');
   var rmCloseBtn = document.getElementById('rmClose');
@@ -5987,8 +6305,14 @@
     var delOthersPos = showDelOthers
       ? rmPointFor(rmAngleFitting(0, x, y, [addPos, delPos]), x, y)
       : null;
+    /* 「固定」 takes the remaining side of the ring: the left
+       when 「選択中以外を全て削除」 holds the right (strip
+       layouts), the right itself in ページ切り替え */
+    var pinPos = rmPointFor(rmAngleFitting(showDelOthers ? 180 : 0, x, y,
+      delOthersPos ? [addPos, delPos, delOthersPos] : [addPos, delPos]), x, y);
     rmState.btnPos.add = addPos;
     rmState.btnPos.del = delPos;
+    rmState.btnPos.pin = pinPos;
     if(delOthersPos) rmState.btnPos.delOthers = delOthersPos;
     rmOrbit.style.left = x + 'px';
     rmOrbit.style.top = y + 'px';
@@ -5997,8 +6321,8 @@
     rmCloseBtn.style.left = x + 'px';
     rmCloseBtn.style.top = y + 'px';
     rmDelOthersBtn.style.display = showDelOthers ? '' : 'none';
-    var btnCfgs = [[rmAddBtn, addPos, 0], [rmDelBtn, delPos, 60]];
-    if(showDelOthers) btnCfgs.push([rmDelOthersBtn, delOthersPos, 120]);
+    var btnCfgs = [[rmAddBtn, addPos, 0], [rmDelBtn, delPos, 60], [rmPinBtn, pinPos, 120]];
+    if(showDelOthers) btnCfgs.push([rmDelOthersBtn, delOthersPos, 180]);
     btnCfgs.forEach(function(cfg){
       var btn = cfg[0], pos = cfg[1];
       btn.style.left = pos.x + 'px';
@@ -6019,6 +6343,17 @@
        selected sheet to keep, or no other sheet to delete */
     rmDelOthersBtn.classList.toggle('disabled', !rmDelOthersAvailable(pageIdx));
     rmDelOthersBtn.setAttribute('aria-disabled', String(!rmDelOthersAvailable(pageIdx)));
+    /* 「固定」 acts on the same context sheet as 削除: it dims
+       when there is no sheet to pin, and while that sheet is
+       pinned it stays filled and reads 固定中, so choosing it
+       again (which releases the pin) is discoverable */
+    var pinTarget = rmContextSelected(pageIdx);
+    var pinOn = !!(pinTarget && pinTarget.pin);
+    rmPinBtn.classList.toggle('disabled', !pinTarget);
+    rmPinBtn.classList.toggle('on', pinOn);
+    rmPinBtn.setAttribute('aria-disabled', String(!pinTarget));
+    rmPinBtn.setAttribute('aria-label', pinOn ? 'シートの固定を解除' : 'シートを画面に固定');
+    rmPinBtn.querySelector('.rm-label').textContent = pinOn ? '固定中' : '固定';
     radialMenu.hidden = false;
     void radialMenu.offsetWidth; // let the folded state paint before springing out
     radialMenu.classList.add('open');
@@ -6041,9 +6376,10 @@
     if(cdx * cdx + cdy * cdy <= 34 * 34){
       hot = 'close';
     } else {
-      var names = ['add', 'del', 'delOthers'];
+      var names = ['add', 'del', 'pin', 'delOthers'];
       for(var i = 0; i < names.length; i++){
         if(names[i] === 'del' && rmDelBtn.classList.contains('disabled')) continue;
+        if(names[i] === 'pin' && rmPinBtn.classList.contains('disabled')) continue;
         if(names[i] === 'delOthers' && rmDelOthersBtn.classList.contains('disabled')) continue;
         var p = rmState.btnPos[names[i]];
         if(!p) continue;
@@ -6056,6 +6392,7 @@
   function paintRmHot(){
     var hot = rmState ? rmState.hot : null;
     rmAddBtn.classList.toggle('hot', hot === 'add');
+    rmPinBtn.classList.toggle('hot', hot === 'pin');
     rmDelBtn.classList.toggle('hot', hot === 'del');
     rmDelOthersBtn.classList.toggle('hot', hot === 'delOthers');
     rmCloseBtn.classList.toggle('hot', hot === 'close');
@@ -6068,6 +6405,16 @@
       closeRadialMenu();
       var s = addSheetAtClientPoint(x, y, 70, 26, pageIdx);
       if(s) toast('シートを追加しました。ドラッグで場所を合わせてください。');
+      return;
+    }
+    if(action === 'pin'){
+      if(!rmContextSelected(pageIdx)){
+        toast('固定できるシートがありません。');
+        closeRadialMenu();
+        return;
+      }
+      closeRadialMenu();
+      toggleRmSheetPin(pageIdx);
       return;
     }
     if(action === 'del'){
@@ -6097,6 +6444,10 @@
     if(rmState && Date.now() < rmState.suppressUntil) return;
     executeRmAction('add');
   });
+  rmPinBtn.addEventListener('click', function(){
+    if(rmState && Date.now() < rmState.suppressUntil) return;
+    executeRmAction('pin');
+  });
   rmDelBtn.addEventListener('click', function(){
     if(rmState && Date.now() < rmState.suppressUntil) return;
     executeRmAction('del');
@@ -6118,7 +6469,7 @@
     if(e.key === 'Escape' && rmState) closeRadialMenu();
   });
 
-  /* ----- the menu's two sheet actions ----- */
+  /* ----- the menu's sheet actions ----- */
   /* Where a sheet of size (w, h) goes so that it is centred on
      the client point (cx, cy): the pressed page's % coordinates
      around that point — the point-based twin of
@@ -6171,6 +6522,54 @@
     var s = addSheet(pos.x, pos.y, w, h);
     if(s && isStripMode()) refreshStripOverlays();
     return s;
+  }
+  /* The on-screen element of a sheet, in whichever layout is
+     showing: the strip's sheet layer remembers its sheet
+     object on the element itself; the single-page stage is
+     matched by data-id. */
+  function findSheetElement(s){
+    if(isStripMode()){
+      var els = stripSheetLayer.children;
+      for(var i = 0; i < els.length; i++) if(els[i]._sheet === s) return els[i];
+      return null;
+    }
+    var els2 = stage.querySelectorAll('.sheet');
+    for(var j = 0; j < els2.length; j++) if(Number(els2[j].dataset.id) === s.id) return els2[j];
+    return null;
+  }
+  /* 「固定」: pin the menu's context sheet (the same sheet
+     削除 would act on — the pressed page's selected sheet, or
+     the foreign sheet lying over a sheetless pressed page) to
+     the screen spot it occupies right now, or release the pin
+     if it is already pinned. Pinning anchors on the sheet's
+     live element, so what the user sees is exactly what gets
+     pinned; releasing keeps the geometry syncPinnedSheets
+     last computed, so the sheet stays where it is on screen,
+     now expressed in its owner page's coordinates. Like a
+     sheet move, pinning is placement and takes no undo
+     snapshot (see the sheet-pin section). */
+  function toggleRmSheetPin(pageIdx){
+    var s = rmContextSelected(pageIdx);
+    if(!s) return false;
+    if(s.pin){
+      s.pin = null;
+      toast('シートの固定を解除しました。');
+    } else {
+      var anchor = pinAnchorOf(findSheetElement(s));
+      if(!anchor){
+        toast('固定できるシートがありません。');
+        return false;
+      }
+      s.pin = anchor;
+      /* pinning is the user placing the sheet themselves: it
+         is no longer an untouched initial sheet, so the
+         strip's initial-sheet pruning must never drop it */
+      s.def = false;
+      toast('シートを画面に固定しました。');
+    }
+    if(isStripMode()) refreshStripOverlays();
+    else renderSheets();
+    return true;
   }
   /* Delete the selected sheet of the menu's page, mirroring
      the settings drawer's 削除 button: one undo snapshot, the
