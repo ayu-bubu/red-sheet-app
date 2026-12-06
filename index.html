@@ -26,6 +26,19 @@
   }catch(e){}
   document.documentElement.setAttribute('data-theme',
     initialTheme || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'));
+  /* Same first-paint trick for the start card: when the startup
+     setting is 「自動で開く」, the start card must not flash on
+     screen while the autosaved work is being checked and
+     restored. Flag that on <html> before anything paints; the
+     CSS below keeps the card hidden behind a plain backdrop
+     until the main script's startup check either restores the
+     work (the card never appears at all) or finds nothing to
+     restore / fails (the flag comes off and the card shows
+     normally). See clearStartupAutoPending and
+     checkAutosaveOnStartup in the main script. */
+  if(storedPrefs && storedPrefs.startupBehavior === 'auto'){
+    document.documentElement.setAttribute('data-startup-auto', 'pending');
+  }
 </script>
 <link rel="icon" href="data:," />
 <title>赤シートアプリ</title>
@@ -1101,11 +1114,23 @@
      quote when checking which build is running (indev = still
      in development; the number counts GitHub uploads in
      steps of 0.1, so each new upload bumps it by 0.1).
-     margin-top:auto on this flex child of the drawer pins it
-     to the bottom of the drawer even though the menu list
-     above it is short; it is shown only while the menu list
-     itself is shown (see showDrawerView in the script) */
-  .version-label{font-size:12px;font-weight:700;color:var(--ink-2);text-align:right;margin:auto 2px 0;padding-top:16px;letter-spacing:.03em;flex:none}
+     It sits in the .menu-footer row below, whose
+     margin-top:auto pins the row to the bottom of the drawer
+     even though the menu list above it is short; the row is
+     shown only while the menu list itself is shown (see
+     showDrawerView in the script) */
+  .version-label{font-size:12px;font-weight:700;color:var(--ink-2);text-align:right;margin:0;letter-spacing:.03em}
+  /* bottom row of the menu list view: the last autosave time
+     sits at the bottom-left in the same small muted style as
+     the version label at the bottom-right. margin-top:auto on
+     this flex child of the drawer pins the whole row to the
+     bottom; it is shown only while the menu list itself is
+     shown (see showDrawerView in the script), and the time
+     itself appears only once an autosave exists (see
+     syncAutosaveUI) */
+  .menu-footer{display:flex;align-items:center;gap:12px;margin:auto 2px 0;padding-top:16px;flex:none}
+  .autosave-time{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:var(--ink-2);letter-spacing:.03em;margin:0;margin-right:auto;font-variant-numeric:tabular-nums}
+  .autosave-time svg{width:13px;height:13px;flex:none}
   .view-title{font-size:15px;font-weight:800;margin:2px 2px 0}
   .rowbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   .rowbtns .btn{flex:1 1 auto;justify-content:center}
@@ -1603,6 +1628,18 @@
     touch-action:none;
   }
   .start-backdrop[hidden]{display:none}
+  /* 「自動で開く」 startup pending (see the head script): while
+     the autosave check / restore is still in flight, the
+     backdrop shows as a plain sheet of the app background and
+     the card stays hidden, so the first thing the reader sees
+     is the restored work itself — never the card flashing up
+     and vanishing again. No animation or spinner here: the
+     screen simply stays blank for the moment the restore
+     takes. The flag comes off (clearStartupAutoPending) the
+     moment the check settles without a restore, and the card
+     then appears exactly as it does on a normal launch. */
+  html[data-startup-auto="pending"] .start-backdrop{background:var(--bg)}
+  html[data-startup-auto="pending"] .start-card{visibility:hidden;animation:none}
   .start-card{
     background:var(--panel);border:1px solid var(--line);border-radius:18px;
     box-shadow:var(--shadow);
@@ -1874,7 +1911,13 @@
     </button>
   </nav>
 
-  <p class="version-label" id="menuVersion">indev 2.1</p>
+  <div class="menu-footer" id="menuFooter">
+    <p class="autosave-time" id="menuAutosaveTime" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M12 7v5l3 2"/></svg>
+      <span id="menuAutosaveTimeText"></span>
+    </p>
+    <p class="version-label" id="menuVersion">indev 2.2</p>
+  </div>
 
   <div class="drawer-view" id="view-file" hidden>
   <section class="card" aria-label="ファイル">
@@ -7735,7 +7778,7 @@
      the rest — it used to open a separate side panel instead,
      whose extra slide-in motion set it apart from the others. */
   var menuList = document.getElementById('menuList');
-  var menuVersion = document.getElementById('menuVersion');
+  var menuFooter = document.getElementById('menuFooter');
   var drawerTitle = document.getElementById('drawerTitle');
   var drawerBack = document.getElementById('drawerBack');
   var drawerViews = {
@@ -7749,10 +7792,11 @@
   var DRAWER_VIEW_TITLES = { file: 'ファイル', export: '書き出し', session: '作業の保存と再開', pages: 'ページ管理', settings: '設定', help: '使い方' };
   function showDrawerView(name){
     menuList.hidden = !!name;
-    /* the version label belongs to the menu list view: it sits
-       at the drawer's bottom-right there, and is hidden while
+    /* the footer row (last autosave time at the left, version
+       label at the right) belongs to the menu list view: it
+       sits at the drawer's bottom there, and is hidden while
        any section view is open */
-    menuVersion.hidden = !!name;
+    menuFooter.hidden = !!name;
     Object.keys(drawerViews).forEach(function(k){ drawerViews[k].hidden = k !== name; });
     drawerBack.hidden = !name;
     drawerTitle.textContent = name ? DRAWER_VIEW_TITLES[name] : 'メニュー';
@@ -8799,7 +8843,12 @@
   /* ---------- start screen （起動時のファイル選択カード） ----------
      The card in #startBackdrop is on screen from the moment
      the page loads (it is plain visible HTML; nothing shows
-     it from script). Its 「PDF・画像を開く」 button is a
+     it from script) — with one exception: when the startup
+     setting is 「自動で開く」, the head script flags <html>
+     before first paint and the card starts out hidden behind
+     a plain backdrop, so it never flashes ahead of the
+     automatic restore (see data-startup-auto in the CSS and
+     clearStartupAutoPending below). Its 「PDF・画像を開く」 button is a
      label for #fileInput, so files picked there take the
      ordinary change → handleFiles('replace') path, and the
      card itself is dismissed from loadFiles once pages have
@@ -8827,6 +8876,30 @@
   var startToInput = document.getElementById('startPdfTo');
   function hideStartScreen(){
     if(startBackdrop) startBackdrop.hidden = true;
+    clearStartupAutoPending();
+  }
+  /* Drops the 「自動で開く」 pending flag the head script put
+     on <html> before first paint (see data-startup-auto in the
+     CSS): while the flag is on, the start card is hidden
+     behind a plain backdrop so it cannot flash on screen ahead
+     of an automatic restore. hideStartScreen clears it on any
+     successful load / restore; checkAutosaveOnStartup clears
+     it itself whenever the startup check settles WITHOUT
+     restoring (no autosave, unsupported storage, a failed
+     check or a failed restore), so the card then shows
+     normally for a manual choice. */
+  function clearStartupAutoPending(){
+    document.documentElement.removeAttribute('data-startup-auto');
+  }
+  /* Last-resort safety for the pending flag: a normal startup
+     check settles in well under a second and even a large
+     restore takes only a few, so if the flag is somehow still
+     on after 15 seconds something upstream has wedged — show
+     the card rather than leaving a blank screen forever. */
+  if(document.documentElement.hasAttribute('data-startup-auto')){
+    setTimeout(function(){
+      if(startBackdrop && !startBackdrop.hidden) clearStartupAutoPending();
+    }, 15000);
   }
   function syncStartRangeUI(){
     startAllBtn.classList.toggle('sel', pdfRangeAll);
@@ -11956,6 +12029,15 @@
     if(mm.length < 2) mm = '0' + mm;
     return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + d.getHours() + ':' + mm;
   }
+  /* time of day only, HH:MM:SS with every field zero-padded —
+     used by the menu footer's last-autosave readout */
+  function fmtTimeHMS(iso){
+    if(!iso) return '';
+    var d = new Date(iso);
+    if(isNaN(d.getTime())) return '';
+    function pad(n){ var s = String(n); return s.length < 2 ? '0' + s : s; }
+    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
   function readPreset(){
     try{
       var p = JSON.parse(localStorage.getItem(PRESET_KEY) || 'null');
@@ -12190,6 +12272,15 @@
     if(res) res.disabled = !(autosaveExists && autosaveSupported);
     var del = document.getElementById('autosaveDeleteBtn');
     if(del) del.disabled = !autosaveExists;
+    /* the menu footer's last-autosave readout (bottom-left,
+       next to the version label): clock icon + HH:MM:SS of the
+       most recent save, shown only while an autosave exists */
+    var mt = document.getElementById('menuAutosaveTime');
+    if(mt){
+      var hms = (autosaveExists && autosaveSupported) ? fmtTimeHMS(autosaveSavedAt) : '';
+      mt.hidden = !hms;
+      if(hms) document.getElementById('menuAutosaveTimeText').textContent = hms;
+    }
     var sb = document.getElementById('startAutosaveBtn');
     if(sb) sb.hidden = !(autosaveExists && autosaveSupported);
     var sn = document.getElementById('startAutosaveNote');
@@ -12284,7 +12375,14 @@
      those with the work's own settings, as specified. */
   function checkAutosaveOnStartup(){
     syncAutosaveUI();
-    if(!autosaveSupported) return;
+    /* while 「自動で開く」 might still restore, the start card
+       stays hidden behind the plain pending backdrop (see
+       data-startup-auto); every path below that does NOT end
+       in a restore must clear that flag so the card shows. A
+       successful restore clears it via hideStartScreen,
+       called from inside restoreSession. */
+    if(startupBehavior !== 'auto') clearStartupAutoPending();
+    if(!autosaveSupported){ clearStartupAutoPending(); return; }
     autosaveIdbGet().then(function(rec){
       if(rec && Array.isArray(rec.pages) && rec.pages.length){
         autosaveExists = true;
@@ -12296,17 +12394,24 @@
             lastAutosaveSig = currentAutosaveSig();
           }, function(){
             sessionRestoreSource = 'file';
+            /* the restore failed: bring the start card up so
+               the work can be reopened by hand instead */
+            clearStartupAutoPending();
           });
+        } else {
+          clearStartupAutoPending();
         }
       } else {
         autosaveExists = false;
         autosaveSavedAt = null;
         lastAutosaveSig = currentAutosaveSig();
         syncAutosaveUI();
+        clearStartupAutoPending();
       }
     }, function(){
       autosaveSupported = false;
       syncAutosaveUI();
+      clearStartupAutoPending();
     });
   }
 
