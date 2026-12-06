@@ -1335,8 +1335,21 @@
   .lib-open-drive-status{font-size:12.5px;color:var(--ink-2);line-height:1.6;margin:0 0 10px}
   .lib-open-drive .btn{width:100%;justify-content:center}
   .lib-open-drive [hidden]{display:none !important}
-  .lib-drive-bar{margin:0 0 14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+  .lib-drive-bar{position:relative;margin:0 0 14px;padding:12px 42px 12px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
   .lib-drive-bar[hidden]{display:none}
+  /* the ✕ at the drive note card's top-right corner: icon
+     only, no circle background — the same quiet treatment
+     as the drawer's brand close button. Tapping it hides
+     the card for the rest of this page session (see
+     libDriveNoteDismissed in the script); a page reload
+     brings the note back */
+  .lib-drive-note-close{
+    position:absolute;top:2px;right:2px;width:34px;height:34px;min-height:0;
+    border:0;background:transparent;box-shadow:none;color:var(--ink-2);
+    font-size:15px;font-weight:800;line-height:1;padding:0;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  .lib-drive-note-close:active{color:var(--ink)}
   .lib-drive-status{font-size:12.5px;color:var(--ink-2);line-height:1.6;margin:0 0 10px}
   .lib-drive-disc{justify-content:center;width:100%}
   .lib-resume-wrap{margin:0 0 14px}
@@ -1346,9 +1359,91 @@
   /* the 「全○件」 row at the top of each shelf: the count
      text on the left and that shelf's 更新 button at the
      row's far right end (the button used to live in the
-     library header; it belongs to the shelf it refreshes) */
+     library header; it belongs to the shelf it refreshes),
+     with the sort control right beside it */
   .lib-count-row{display:flex;align-items:center;gap:8px;margin:0 0 12px}
   .lib-count-row .lib-status{margin:0;flex:1}
+  /* the sort control beside 更新: an icon-only button
+     (up / down arrows — no text label) opening a small
+     menu of the three orders （名前順 / 新しい順 / 古い順）,
+     the current one checked. The choice is per shelf and
+     browser-saved (see libSortDrive / libSortLocal) */
+  .lib-sort-wrap{position:relative;flex:none}
+  .lib-sort-wrap[hidden]{display:none}
+  .lib-sort-btn{
+    height:2.2rem;min-width:2.2rem;padding:0 8px;border-radius:9px;
+    border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    display:inline-flex;align-items:center;justify-content:center;line-height:1;
+  }
+  .lib-sort-btn:active{background:var(--panel-2)}
+  .lib-sort-btn svg{width:16px;height:16px}
+  .lib-sort-menu{
+    position:absolute;top:calc(100% + 6px);right:0;z-index:8;min-width:136px;
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    box-shadow:var(--shadow);padding:4px;
+    display:flex;flex-direction:column;
+  }
+  .lib-sort-menu[hidden]{display:none}
+  .lib-sort-menu button{
+    border:0;background:transparent;color:var(--ink);text-align:left;
+    font-size:13px;font-weight:700;padding:9px 10px;border-radius:7px;
+    min-height:2.2rem;line-height:1.2;display:flex;align-items:center;
+  }
+  .lib-sort-menu button:active{background:var(--panel-2)}
+  .lib-sort-ck{flex:none;width:1.1em;color:var(--red);font-weight:800;visibility:hidden}
+  .lib-sort-menu button.sel .lib-sort-ck{visibility:visible}
+  /* the view toggle beside the sort button: one icon-only
+     button that flips its shelf between the thumbnail
+     grid and the list view. Its icon shows the view a tap
+     switches TO (rows while in grid, squares while in
+     list), swapped by the is-list class syncLibViewButtons
+     keeps on it; the choice is per shelf and browser-saved
+     like the sort order */
+  .lib-sort-btn[hidden]{display:none}
+  .lib-view-btn .ic-grid{display:none}
+  .lib-view-btn.is-list .ic-grid{display:block}
+  .lib-view-btn.is-list .ic-list{display:none}
+  /* the tag filter button beside the view toggle: same
+     icon-only shape as its neighbours; while a filter is
+     active on its shelf it wears the soft red fill, so the
+     narrowed listing never reads as the whole shelf */
+  .lib-tag-filter-btn.filtering{background:var(--red-soft);border-color:var(--red);color:var(--red)}
+  /* tag chips under a card's meta line: a small pill with
+     the tag's colour as a dot — the colour the reader
+     picked for the tag when they created it */
+  .lib-card-tags{display:flex;flex-wrap:wrap;gap:4px;padding:2px 2px 0}
+  .lib-card-tags:empty{display:none}
+  .lib-tag-chip{
+    display:inline-flex;align-items:center;gap:4px;max-width:100%;
+    font-size:10.5px;font-weight:700;line-height:1.5;color:var(--ink);
+    background:var(--panel-2);border-radius:99px;padding:1px 8px 1px 6px;
+  }
+  .lib-tag-dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .lib-list .lib-card-tags{padding:0;flex:none;flex-wrap:nowrap;max-width:42%;overflow:hidden}
+  /* the tag filter menu's rows carry the tag's colour dot
+     after the check slot (the menu reuses .lib-sort-menu) */
+  .lib-tag-menu button .lib-tag-dot{margin-right:2px}
+  .lib-tag-menu .lib-tag-clear{color:var(--red)}
+  /* list view: the same shelf cards laid out one per row,
+     Drive / Explorer style — the cover is hidden and each
+     row is just the name on the left and the size ・ 更新日時
+     meta on the right, over a hairline divider. Nothing
+     about the cards themselves changes (the name still
+     opens the file, the 「…」 menu still carries its
+     actions); only the layout class on the grid differs */
+  .lib-grid.lib-list{display:flex;flex-direction:column;gap:0}
+  .lib-list .lib-card{
+    flex-direction:row;align-items:center;gap:8px;
+    padding:3px 0;border-bottom:1px solid var(--line);
+  }
+  .lib-list .lib-cover{display:none}
+  .lib-list .lib-name{
+    flex:1;min-width:0;min-height:0;padding:10px 2px;
+    display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .lib-list .lib-meta{padding:0;min-height:0;white-space:nowrap;text-align:right}
+  .lib-list .lib-menu-btn{position:static;flex:none}
+  .lib-list .lib-menu{top:calc(100% - 2px);right:2px}
   /* the manual-registration wrap on each shelf: shown only
      while that shelf's auto-registration setting is OFF and
      an unregistered work is open (see syncLibManualButtons) */
@@ -1363,6 +1458,50 @@
   }
   .lib-settings-btn svg{width:21px;height:21px}
   .lib-settings-btn:active{color:var(--ink-2)}
+  /* the full-screen settings page the library header's
+     gear button opens: the same fixed full-screen shell
+     as the library page, one notch above it (z 57 vs 56).
+     The drawer's own 設定 view (#view-settings) is MOVED
+     into this page's body while the page is up (see the
+     library section of the script), so every slider and
+     switch here is literally the same control the menu's
+     settings use — a change on either side is the same
+     change, with nothing to keep in step. Which cards
+     show follows where the view currently sits, via the
+     in-fullpage class the script toggles as it moves the
+     view: Googleドライブ連携 / ライブラリ live on this
+     page only (.lib-only-card), シート / 表示 / マーカー
+     と印とペン / 設定プリセット live in the drawer only
+     (.drawer-only-card), テーマ / その他 show in both —
+     except the 紙の温かみ slider (.warm-ctl), which is
+     drawer-only even inside the shared テーマ card. */
+  .settings-page{
+    position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;height:100svh;
+    background:var(--bg);z-index:57;
+    display:flex;flex-direction:column;
+    touch-action:manipulation;
+  }
+  .settings-page[hidden]{display:none}
+  /* mirrors the drawer's own rule, so the moved view's
+     hidden pieces (detail bodies, the off-duty drive
+     button) stay hidden while the view sits in this page */
+  .settings-page [hidden]{display:none !important}
+  .settings-head{
+    display:flex;align-items:center;gap:8px;flex:none;
+    padding:calc(10px + env(safe-area-inset-top)) 14px 10px;
+    border-bottom:1px solid var(--line);
+  }
+  .settings-title{font-size:16px;font-weight:800;margin:0;flex:1}
+  .settings-body{
+    flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    padding:6px 14px calc(22px + env(safe-area-inset-bottom));
+  }
+  .settings-body #view-settings{max-width:720px;margin:0 auto}
+  #view-settings .lib-only-card{display:none}
+  #view-settings.in-fullpage .lib-only-card{display:block}
+  #view-settings.in-fullpage .drawer-only-card{display:none}
+  #view-settings.in-fullpage .warm-ctl{display:none}
+  #view-settings.in-fullpage .view-title{display:none}
   /* the settings view's drive buttons trade places by the
      hidden attribute; .btn's own display would win over it
      without this */
@@ -1653,6 +1792,92 @@
   .rename-error[hidden]{display:none}
   .rename-btns{display:flex;gap:8px;margin-top:16px}
   .rename-btns .btn{flex:1;justify-content:center}
+
+  /* ---------- text cover dialog （文字の表紙） ----------
+     The 表紙変更 flow's second source, beside picking an
+     image: type the cover's text, pick any background
+     colour (the colour input is the free picker; the
+     swatches beside it are just shortcuts), watch the
+     preview, and the cover is generated as an image in
+     the cover frame's own 3:4 shape. Same backdrop shape
+     as the rename dialog, one z step above it. */
+  .textcover-backdrop{
+    position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;height:100svh;
+    background:rgba(15,10,20,.5);z-index:67;
+    display:flex;align-items:center;justify-content:center;padding:18px;
+    touch-action:none;
+  }
+  .textcover-backdrop[hidden]{display:none}
+  .textcover-preview{
+    width:118px;aspect-ratio:3/4;border-radius:8px;margin:0 auto 14px;
+    display:flex;align-items:center;justify-content:center;text-align:center;
+    padding:10px;box-shadow:0 2px 8px rgba(0,0,0,.25);overflow:hidden;
+  }
+  .textcover-preview span{
+    font-weight:800;font-size:19px;line-height:1.45;white-space:pre-wrap;
+    word-break:break-all;
+  }
+  .textcover-label{display:block;font-size:12.5px;font-weight:700;color:var(--ink-2);margin:0 0 6px}
+  .textcover-color-row{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+  .textcover-color-row label{font-size:12.5px;font-weight:700;color:var(--ink-2)}
+  .textcover-color-input{
+    width:52px;height:38px;min-height:0;padding:2px;flex:none;
+    border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer;
+  }
+  .textcover-swatches{display:flex;gap:6px;flex-wrap:wrap}
+  .textcover-swatch{
+    width:26px;height:26px;min-height:0;border-radius:50%;padding:0;flex:none;
+    border:2px solid var(--panel);box-shadow:0 0 0 1px var(--line);
+  }
+  .textcover-swatch.sel{box-shadow:0 0 0 2px var(--ink)}
+
+  /* ---------- tag editor dialog （タグを編集） ----------
+     One shared dialog for every item's tag editing, on
+     both shelves: the tag list IS the management list —
+     each row toggles the tag on / off for this item, and
+     carries the tag's own 削除； the row at the bottom
+     creates a new tag (name + any colour) and attaches
+     it straight away. Same backdrop shape as the rename
+     dialog, one z step above it. */
+  .tag-backdrop{
+    position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;height:100svh;
+    background:rgba(15,10,20,.5);z-index:67;
+    display:flex;align-items:center;justify-content:center;padding:18px;
+    touch-action:none;
+  }
+  .tag-backdrop[hidden]{display:none}
+  .tag-box{
+    background:var(--bg);border-radius:18px;box-shadow:var(--shadow);
+    width:min(380px,94vw);max-height:calc(100svh - 36px);overflow-y:auto;
+    padding:20px 18px;
+  }
+  .tag-item-name{font-size:12.5px;color:var(--ink-2);margin:0 0 8px;line-height:1.5}
+  .tag-list{display:flex;flex-direction:column}
+  .tag-row{
+    display:flex;align-items:center;gap:8px;padding:7px 2px;
+    border-bottom:1px solid var(--line);
+  }
+  .tag-row .lib-tag-dot{width:11px;height:11px}
+  .tag-row-name{flex:1;min-width:0;font-size:13.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tag-toggle{
+    flex:none;min-height:2rem;padding:4px 12px;border-radius:99px;
+    border:1px solid var(--line);background:var(--panel);color:var(--ink-2);
+    font-size:12px;font-weight:800;
+  }
+  .tag-toggle.on{background:var(--green-soft);border-color:var(--green);color:var(--green)}
+  .tag-del{
+    flex:none;width:30px;height:30px;min-height:0;padding:0;border:0;border-radius:50%;
+    background:transparent;color:var(--ink-2);font-size:13px;line-height:1;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  .tag-del:active{color:var(--red)}
+  .tag-empty{font-size:12.5px;color:var(--ink-2);line-height:1.6;margin:10px 0 2px}
+  .tag-create{
+    display:flex;align-items:center;gap:8px;margin-top:14px;
+    padding-top:14px;border-top:1px solid var(--line);
+  }
+  .tag-create .rename-input{flex:1;min-width:0}
+  .tag-create .btn{flex:none;justify-content:center}
 
   /* ---------- long-press radial menu （シートの追加・削除・固定・濃さ） ----------
      Holding a finger (or the mouse) on the document — anywhere
@@ -2234,6 +2459,7 @@
           <p class="lib-note-sub" id="libDriveNoteSub"></p>
         </div>
         <div class="lib-drive-bar" id="libDriveBar" hidden>
+          <button class="lib-drive-note-close" type="button" id="libDriveNoteClose" aria-label="案内を閉じる">✕</button>
           <p class="lib-drive-status" id="driveStatus">連携していません。</p>
           <p class="lib-resume-meta">連携は約1時間で期限切れになります。その場合は、もう一度連携してください（ファイルはドライブに残ります）。連携の解除は、設定の「Googleドライブ連携」からできます。</p>
         </div>
@@ -2243,7 +2469,27 @@
         </div>
         <div class="lib-count-row">
           <p class="lib-status" id="libDriveStatus"></p>
-          <button class="library-refresh" type="button" data-lib-refresh="1">更新</button>
+          <button class="library-refresh" type="button" id="libDriveRefreshBtn" data-lib-refresh="1">更新</button>
+          <div class="lib-sort-wrap" id="libDriveSortWrap">
+            <button class="lib-sort-btn" type="button" id="libDriveSortBtn" aria-label="並び替え" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 19V5M4 8l3-3 3 3M17 5v14M14 16l3 3 3-3"/></svg>
+            </button>
+            <div class="lib-sort-menu" id="libDriveSortMenu" role="menu" hidden>
+              <button type="button" data-sort="name" role="menuitemradio" aria-checked="false"><span class="lib-sort-ck" aria-hidden="true">✓</span>名前順</button>
+              <button type="button" data-sort="new" role="menuitemradio" aria-checked="true"><span class="lib-sort-ck" aria-hidden="true">✓</span>新しい順</button>
+              <button type="button" data-sort="old" role="menuitemradio" aria-checked="false"><span class="lib-sort-ck" aria-hidden="true">✓</span>古い順</button>
+            </div>
+          </div>
+          <button class="lib-sort-btn lib-view-btn" type="button" id="libDriveViewBtn" aria-label="リスト表示に切り替える">
+            <svg class="ic-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6H21M8.5 12H21M8.5 18H21"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+            <svg class="ic-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+          </button>
+          <div class="lib-sort-wrap" id="libDriveTagWrap">
+            <button class="lib-sort-btn lib-tag-filter-btn" type="button" id="libDriveTagBtn" aria-label="タグで絞り込む" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 2.6a2 2 0 0 0-1.4-.6H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.5 8.5a2 2 0 0 0 2.8 0l7.5-7.5a2 2 0 0 0 0-2.8z"/><path d="M7.5 7.5h.01"/></svg>
+            </button>
+            <div class="lib-sort-menu lib-tag-menu" id="libDriveTagMenu" role="menu" hidden></div>
+          </div>
         </div>
         <div class="lib-manual-wrap" id="libDriveManualWrap" hidden>
           <button class="btn primary lib-resume-btn" type="button" id="libDriveRegisterBtn">今の作業をライブラリに登録する</button>
@@ -2256,6 +2502,26 @@
         <div class="lib-count-row">
           <p class="lib-status" id="libLocalStatus"></p>
           <button class="library-refresh" type="button" data-lib-refresh="1">更新</button>
+          <div class="lib-sort-wrap" id="libLocalSortWrap">
+            <button class="lib-sort-btn" type="button" id="libLocalSortBtn" aria-label="並び替え" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 19V5M4 8l3-3 3 3M17 5v14M14 16l3 3 3-3"/></svg>
+            </button>
+            <div class="lib-sort-menu" id="libLocalSortMenu" role="menu" hidden>
+              <button type="button" data-sort="name" role="menuitemradio" aria-checked="false"><span class="lib-sort-ck" aria-hidden="true">✓</span>名前順</button>
+              <button type="button" data-sort="new" role="menuitemradio" aria-checked="true"><span class="lib-sort-ck" aria-hidden="true">✓</span>新しい順</button>
+              <button type="button" data-sort="old" role="menuitemradio" aria-checked="false"><span class="lib-sort-ck" aria-hidden="true">✓</span>古い順</button>
+            </div>
+          </div>
+          <button class="lib-sort-btn lib-view-btn" type="button" id="libLocalViewBtn" aria-label="リスト表示に切り替える">
+            <svg class="ic-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6H21M8.5 12H21M8.5 18H21"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+            <svg class="ic-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+          </button>
+          <div class="lib-sort-wrap" id="libLocalTagWrap">
+            <button class="lib-sort-btn lib-tag-filter-btn" type="button" id="libLocalTagBtn" aria-label="タグで絞り込む" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 2.6a2 2 0 0 0-1.4-.6H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.5 8.5a2 2 0 0 0 2.8 0l7.5-7.5a2 2 0 0 0 0-2.8z"/><path d="M7.5 7.5h.01"/></svg>
+            </button>
+            <div class="lib-sort-menu lib-tag-menu" id="libLocalTagMenu" role="menu" hidden></div>
+          </div>
         </div>
         <div class="lib-manual-wrap" id="libLocalManualWrap" hidden>
           <button class="btn primary lib-resume-btn" type="button" id="libLocalRegisterBtn">今の作業をライブラリに登録する</button>
@@ -2266,6 +2532,22 @@
       </div>
     </div>
   </div>
+</div>
+
+<!-- ===== full-screen settings page =====
+     Opened from the library header's gear button. An
+     independent full-screen page like the library page
+     itself — NOT the work screen's drawer: the drawer's
+     設定 view is moved into this page's body while the
+     page is up (see openSettingsPage in the script) and
+     moved back when it closes, so the two settings
+     surfaces share the very same sliders and switches. -->
+<div class="settings-page" id="settingsPage" role="dialog" aria-modal="true" aria-label="設定" hidden>
+  <div class="settings-head">
+    <button class="drawer-back" type="button" id="settingsPageBack" aria-label="ライブラリに戻る">‹</button>
+    <h2 class="settings-title">設定</h2>
+  </div>
+  <div class="settings-body" id="settingsPageBody"></div>
 </div>
 
 <!-- ===== drawer ===== -->
@@ -2471,7 +2753,7 @@
 
   <div class="drawer-view" id="view-settings" hidden>
   <h3 class="view-title">設定</h3>
-  <section class="card" aria-label="Googleドライブ連携の設定">
+  <section class="card lib-only-card" aria-label="Googleドライブ連携の設定">
     <h4 class="set-group">Googleドライブ連携</h4>
     <p class="hint" id="settingsDriveStatus" style="margin:6px 0 0">連携していません。</p>
     <div class="rowbtns">
@@ -2481,7 +2763,7 @@
     <p class="hint" style="margin:6px 0 0">連携すると、開いたファイルを「redsheet-web」フォルダに保存して、他の端末でも続きが見られます。連携は約1時間で期限切れになります。その場合は、もう一度連携してください（ファイルはドライブに残ります）。</p>
   </section>
 
-  <section class="card" aria-label="ライブラリの設定">
+  <section class="card lib-only-card" aria-label="ライブラリの設定">
     <h4 class="set-group">ライブラリ</h4>
     <div class="switchrow" style="margin-top:6px">
       <span>ファイルを開いたときに、この端末のライブラリへ自動で登録する</span>
@@ -2497,7 +2779,7 @@
     <p class="hint" style="margin:6px 0 0">オフにすると、ドライブと連携中でもライブラリの「Googleドライブ」棚へは自動で登録されません。棚にある「今の作業をライブラリに登録する」ボタンから、手動で登録できます。</p>
   </section>
 
-  <section class="card" aria-label="シートの設定">
+  <section class="card drawer-only-card" aria-label="シートの設定">
     <h4 class="set-group">シート</h4>
     <div class="switchrow" style="margin-top:6px">
       <span>シートを表示</span>
@@ -2536,7 +2818,7 @@
     </div>
   </section>
 
-  <section class="card" aria-label="表示の設定">
+  <section class="card drawer-only-card" aria-label="表示の設定">
     <h4 class="set-group">表示</h4>
     <div class="ctl">
       <label>表示モード</label>
@@ -2557,7 +2839,7 @@
     </div>
   </section>
 
-  <section class="card" aria-label="マーカーと印とペンの設定">
+  <section class="card drawer-only-card" aria-label="マーカーと印とペンの設定">
     <h4 class="set-group">マーカーと印とペン</h4>
     <div class="grid">
       <div class="ctl">
@@ -2603,7 +2885,7 @@
       <input type="range" id="btnAlphaRange" min="30" max="100" value="70" step="5" />
       <p class="hint" style="margin:4px 0 0">ボタンの背景だけが透けて、下の紙が見えやすくなります。</p>
     </div>
-    <div class="ctl" style="margin-top:14px">
+    <div class="ctl warm-ctl" style="margin-top:14px">
       <label for="warmRange">紙の温かみフィルター <span class="val-wrap"><output id="warmOut">20%</output><button class="reset-btn" type="button" data-reset-for="warmRange" title="初期値に戻す" aria-label="紙の温かみフィルターを初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
       <input type="range" id="warmRange" min="0" max="100" value="20" step="5" />
       <p class="hint" style="margin:4px 0 0">ダークモードのときだけ、全体の上から淡いベージュのフィルターをかけて、白のまぶしさをおさえます。強さを上げるほど全体が暗くなります。0%でオフになります。</p>
@@ -2642,7 +2924,7 @@
     </div>
   </section>
 
-  <section class="card" aria-label="設定プリセット">
+  <section class="card drawer-only-card" aria-label="設定プリセット">
     <h4 class="set-group">設定プリセット</h4>
     <p class="hint" style="margin:6px 0 0">今の設定を、このブラウザに初期値として保存できます。まっさらな状態で開いたときはプリセットの値で始まりますが、作業を再開したときは作業の設定が優先されます。保存されるのは設定だけで、文書は含まれません。</p>
     <p class="hint" style="margin:6px 0 0">テーマは選んだ設定そのものが保存されるので、「システムの設定」のまま保存してもダークに固定されません。</p>
@@ -2873,6 +3155,59 @@
     <div class="rename-btns">
       <button class="btn" type="button" id="renameCancelBtn">キャンセル</button>
       <button class="btn primary" type="button" id="renameSaveBtn">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== text cover dialog （文字の表紙を作る） =====
+     The 表紙変更 flow's second source: the reader types
+     the cover's text and picks any background colour; the
+     preview follows live, and この表紙にする generates
+     the cover image (canvas, the cover frame's 3:4 shape)
+     and hands it to the same set-cover path a picked
+     image takes, on either shelf. -->
+<div class="textcover-backdrop" id="textCoverBackdrop" hidden>
+  <div class="rename-box" role="dialog" aria-modal="true" aria-labelledby="textCoverTitle">
+    <h3 class="rename-title" id="textCoverTitle">文字の表紙を作る</h3>
+    <div class="textcover-preview" id="textCoverPreview"><span id="textCoverPreviewText"></span></div>
+    <label class="textcover-label" for="textCoverInput">表紙の文字</label>
+    <input class="rename-input" type="text" id="textCoverInput" placeholder="例：数学" autocomplete="off" />
+    <div class="textcover-color-row">
+      <label for="textCoverColor">背景色</label>
+      <input class="textcover-color-input" type="color" id="textCoverColor" value="#3a6ea5" aria-label="背景色を選ぶ" />
+      <div class="textcover-swatches" id="textCoverSwatches"></div>
+    </div>
+    <p class="rename-error" id="textCoverError" hidden></p>
+    <div class="rename-btns">
+      <button class="btn" type="button" id="textCoverCancelBtn">キャンセル</button>
+      <button class="btn primary" type="button" id="textCoverOkBtn">この表紙にする</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== tag editor dialog （タグを編集） =====
+     One shared dialog for every library item's tags, on
+     both shelves: the tag list is also the management
+     list — a row's button attaches / detaches that tag
+     to the item being edited, the small ✕ on a row
+     deletes the tag itself (everywhere), and the bottom
+     row creates a new tag with a name and any colour
+     and attaches it straight away. Changes apply the
+     moment they are tapped; 閉じる just closes. -->
+<div class="tag-backdrop" id="tagBackdrop" hidden>
+  <div class="tag-box" role="dialog" aria-modal="true" aria-labelledby="tagTitle">
+    <h3 class="rename-title" id="tagTitle">タグを編集</h3>
+    <p class="tag-item-name" id="tagItemName"></p>
+    <div class="tag-list" id="tagList"></div>
+    <p class="tag-empty" id="tagEmpty" hidden>まだタグがありません。下の欄から作れます。</p>
+    <div class="tag-create">
+      <input class="rename-input" type="text" id="tagNewName" placeholder="新しいタグの名前" aria-label="新しいタグの名前" autocomplete="off" />
+      <input class="textcover-color-input" type="color" id="tagNewColor" value="#e60012" aria-label="タグの色を選ぶ" />
+      <button class="btn" type="button" id="tagCreateBtn">作る</button>
+    </div>
+    <p class="rename-error" id="tagError" hidden></p>
+    <div class="rename-btns">
+      <button class="btn primary" type="button" id="tagCloseBtn">閉じる</button>
     </div>
   </div>
 </div>
@@ -3345,7 +3680,7 @@
   window.addEventListener('pointerdown', function(ev){
     if(!anyOverlayOpen()) return;
     var t = ev.target;
-    if(t && t.closest && (t.closest('#drawer') || t.closest('#exportResultBackdrop') || t.closest('#confirmBackdrop') || t.closest('#renameBackdrop') || t.closest('#libraryPage'))) return;
+    if(t && t.closest && (t.closest('#drawer') || t.closest('#exportResultBackdrop') || t.closest('#confirmBackdrop') || t.closest('#renameBackdrop') || t.closest('#textCoverBackdrop') || t.closest('#tagBackdrop') || t.closest('#libraryPage'))) return;
     if(t === menuBtn) return;
     ev.stopPropagation();
   }, true);
@@ -8182,6 +8517,14 @@
            settings preset */
         libAutoLocal: (typeof libAutoLocal !== 'undefined' ? libAutoLocal : true),
         libAutoDrive: (typeof libAutoDrive !== 'undefined' ? libAutoDrive : true),
+        /* each shelf's sort order and view mode, picked
+           from the icon controls in that shelf's 「全○件」
+           row: browser-side by the same rule — they describe
+           how this browser shows its shelves, not the work */
+        libSortDrive: (typeof libSortDrive !== 'undefined' ? libSortDrive : 'new'),
+        libSortLocal: (typeof libSortLocal !== 'undefined' ? libSortLocal : 'new'),
+        libViewDrive: (typeof libViewDrive !== 'undefined' ? libViewDrive : 'grid'),
+        libViewLocal: (typeof libViewLocal !== 'undefined' ? libViewLocal : 'grid'),
         /* the items below are browser-side too, by the same
            rule: the mark colour is one display setting shared
            by every mark, the PDF page range is only the next
@@ -8235,6 +8578,17 @@
     libAutoLocalToggle.setAttribute('aria-checked', String(libAutoLocal));
     libAutoDrive = p.libAutoDrive !== false;
     libAutoDriveToggle.setAttribute('aria-checked', String(libAutoDrive));
+    /* the shelves' sort orders and view modes (see
+       saveBrowserPrefs): only a stored value of a known
+       shape is taken, anything else keeps the default.
+       The controls' own syncs run here; the grids pick the
+       values up on their next render */
+    if(p.libSortDrive === 'name' || p.libSortDrive === 'new' || p.libSortDrive === 'old') libSortDrive = p.libSortDrive;
+    if(p.libSortLocal === 'name' || p.libSortLocal === 'new' || p.libSortLocal === 'old') libSortLocal = p.libSortLocal;
+    if(p.libViewDrive === 'grid' || p.libViewDrive === 'list') libViewDrive = p.libViewDrive;
+    if(p.libViewLocal === 'grid' || p.libViewLocal === 'list') libViewLocal = p.libViewLocal;
+    if(typeof syncLibSortMenus === 'function') syncLibSortMenus();
+    if(typeof syncLibViewButtons === 'function') syncLibViewButtons();
     /* browser-side items that used to ride in work files (see
        saveBrowserPrefs): restored here, from this browser's
        own record only */
@@ -8295,17 +8649,6 @@
        to the (hidden) single-page stage; when the drawer closes,
        re-sync the strip's overlays so 横並び shows them too */
     if(!open) refreshStripOverlays();
-    /* the drawer was opened from the library page's gear
-       button (see the library section): the page was hidden
-       for the drawer (which paints under it), so closing the
-       drawer brings the page — and the shelf the reader came
-       from — back */
-    if(!open && typeof libSettingsReturn !== 'undefined' && libSettingsReturn){
-      libSettingsReturn = false;
-      var lpEl = document.getElementById('libraryPage');
-      if(lpEl) lpEl.hidden = false;
-      if(typeof refreshLibraryShelf === 'function') refreshLibraryShelf(false);
-    }
   }
   menuBtn.addEventListener('click', function(){ setDrawer(true); });
   /* lock the stage from the press itself, not from the click:
@@ -8324,6 +8667,9 @@
       // close before the library page itself does
       if(renameDialogIsOpen()){ closeRenameDialog(); return; }
       if(document.querySelector('.lib-card.menu-open')){ closeAllLibMenus(); return; }
+      // the full-screen settings page sits above the
+      // library page, so it closes back onto it first
+      if(!document.getElementById('settingsPage').hidden){ closeSettingsPage(); return; }
       if(!document.getElementById('libraryPage').hidden){ closeLibraryPage(); return; }
       setDrawer(false); setPagesPanel(false);
     }
@@ -9179,6 +9525,11 @@
       else if(imgCount && strippedCount === 0) metaNote = '位置情報を消せなかったため、そのまま読み込みました。';
       else if(imgCount) metaNote = '一部の画像は位置情報を消せなかったため、そのまま読み込みました。';
       clearUndo(); // a new document starts with a fresh undo history
+      /* a fresh document (a replace load, or an append
+         that discards the sample) starts with no library
+         tags of its own; appending pages to a real work
+         keeps that work's tags */
+      if(mode !== 'append' || isSampleDoc()) workTags = [];
       closeConvPanel(); // the panel's page may have been replaced by the load
       hideStartScreen(); // a document actually loaded: the library home's job is done
       if(mode === 'append'){
@@ -9473,11 +9824,6 @@
        onto the work like any overlay (see libHomeMode in the
        library section) */
     libHomeMode = false;
-    /* a session beginning also cancels any pending
-       return-to-library from the settings drawer: the work
-       screen, not the library, is where the reader lands
-       when that drawer closes */
-    if(typeof libSettingsReturn !== 'undefined') libSettingsReturn = false;
     clearStartupAutoPending();
   }
   /* Drops the 「自動で開く」 pending flag the head script put
@@ -12199,6 +12545,10 @@
       currentPageIdx: currentPageIdx,
       counters: { nextId: nextId, nextMarkId: nextMarkId, nextGreenId: nextGreenId, nextPenId: nextPenId },
       settings: collectSessionSettings(),
+      /* the work's library tags, as full definitions, so
+         they are kept with the item's data wherever this
+         JSON goes (see the tags section in the library) */
+      tags: workTagObjects(),
       sharedSheets: sharedSheets ? cloneSheets(sharedSheets) : null,
       sharedSelectedId: (sharedSelectedId != null ? sharedSelectedId : null)
     });
@@ -12335,6 +12685,19 @@
   }
   function applyRestoredSession(data, newPages){
     var st = data.settings || {};
+    /* the work's library tags ride in the session head:
+       definitions this device has never seen are adopted
+       from the file itself, so a tag arrives with the
+       item that carries it (see the tags section) */
+    workTags = [];
+    if(Array.isArray(data.tags)){
+      data.tags.forEach(function(t){
+        if(t && t.id){
+          adoptTagDef(t);
+          if(workTags.indexOf(String(t.id)) < 0) workTags.push(String(t.id));
+        }
+      });
+    }
     /* transient modes never carry over a load: a half-on draw /
        erase / focus mode would only confuse the resumed work */
     if(eraserOn) setEraser(false);
@@ -13187,6 +13550,13 @@
     driveExpired = true;
     syncDriveUI();
   }
+  /* the drive shelf note card's ✕ (see #libDriveNoteClose):
+     dismissed for the rest of this page session only —
+     nothing is stored, so a page reload brings the note
+     back, while tab switches, 更新 and reconnects within
+     the session (all of which re-run syncDriveUI) keep it
+     hidden */
+  var libDriveNoteDismissed = false;
   function syncDriveUI(){
     /* connection state now lives on the library page's drive
        shelf (the drawer's Googleドライブ view is gone): the
@@ -13195,7 +13565,7 @@
     var st = document.getElementById('driveStatus');
     var bar = document.getElementById('libDriveBar');
     var conn = driveConnected();
-    if(bar) bar.hidden = !conn;
+    if(bar) bar.hidden = !conn || libDriveNoteDismissed;
     if(st){
       var autoDriveOn = (typeof libAutoDrive === 'undefined' || libAutoDrive);
       st.textContent = conn
@@ -13262,6 +13632,10 @@
           driveEnsureFolder().then(function(){
             driveRefreshLibrary();
             driveAutosaveTick();
+            /* a この端末 item whose 同期 tap asked for this
+               連携 runs its sync now that the token is live
+               (see localLibSyncToDrive in the library section) */
+            if(typeof flushPendingLocalDriveSync === 'function') flushPendingLocalDriveSync();
           }, function(){});
         } else {
           toast('連携できませんでした。もう一度お試しください。');
@@ -13498,6 +13872,12 @@
       });
     }).then(function(){
       if(driveLibraryName === libName) driveLibrarySig = sig;
+      /* the uploaded JSON carries the work's tags: the
+         shelf's tag cache follows, keyed by the id the
+         item's name resolves to in the last listing */
+      (driveLibCache || []).forEach(function(f){
+        if(f.name === libName) setDriveItemTags(f.id, workTags);
+      });
       /* for a library-backed work this sync IS the drive
          autosave, so the status readout's last-save time
          follows it just like the autosave-file mirror's */
@@ -13666,6 +14046,10 @@
       currentPageIdx: currentPageIdx,
       counters: { nextId: nextId, nextMarkId: nextMarkId, nextGreenId: nextGreenId, nextPenId: nextPenId },
       settings: collectSessionSettings(),
+      /* the work's library tags, as full definitions, so
+         they are kept with the item's data wherever this
+         JSON goes (see the tags section in the library) */
+      tags: workTagObjects(),
       sharedSheets: sharedSheets ? cloneSheets(sharedSheets) : null,
       sharedSelectedId: (sharedSelectedId != null ? sharedSelectedId : null)
     });
@@ -13795,7 +14179,6 @@
      cover) out, and the rest of the app is untouched. */
   var libCurrentTab = 'open';
   var libHomeMode = true;
-  var libSettingsReturn = false; // true while the settings drawer is up in place of this page (see the gear button's handler below and setDrawer)
 
   function openLibraryPage(tab){
     if(tab === 'open' || tab === 'drive' || tab === 'local') libCurrentTab = tab;
@@ -13903,20 +14286,186 @@
   document.querySelectorAll('[data-lib-refresh]').forEach(function(b){
     b.addEventListener('click', function(){ refreshLibraryShelf(true); });
   });
+  /* ----- shelf sort order （並び替え） -----
+     Each shelf's icon-only sort button (right beside its
+     更新 button in the 「全○件」 row) opens a small menu of
+     the three orders: 名前順 ('name'), 新しい順 ('new'),
+     古い順 ('old'). The choice is per shelf and
+     browser-saved with the other library preferences (see
+     saveBrowserPrefs / applyBrowserPrefs), so a shelf
+     reopens in the order it was left in. The default is
+     'new' — the order both shelves have always shown
+     (Drive's listing arrives newest-first, the device
+     records were sorted by addedAt descending). The sort
+     itself is applied inside renderDriveShelf /
+     renderLocalGrid, ahead of their signature checks, so
+     picking a different order rebuilds that grid in the
+     new order and a plain reopen keeps it. */
+  var libSortDrive = 'new';
+  var libSortLocal = 'new';
+  function libSortedItems(items, mode, nameOf, timeOf){
+    var arr = (items || []).slice();
+    arr.sort(function(a, b){
+      if(mode === 'name'){
+        var c = String(nameOf(a) || '').localeCompare(String(nameOf(b) || ''), 'ja');
+        if(c) return c;
+        return (timeOf(b) || 0) - (timeOf(a) || 0);
+      }
+      var d = (timeOf(a) || 0) - (timeOf(b) || 0);
+      if(mode === 'new') d = -d;
+      if(d) return d;
+      return String(nameOf(a) || '').localeCompare(String(nameOf(b) || ''), 'ja');
+    });
+    return arr;
+  }
+  function syncLibSortMenus(){
+    [['libDriveSortMenu', libSortDrive], ['libLocalSortMenu', libSortLocal]].forEach(function(pair){
+      var menu = document.getElementById(pair[0]);
+      if(!menu) return;
+      menu.querySelectorAll('button[data-sort]').forEach(function(b){
+        var on = b.getAttribute('data-sort') === pair[1];
+        b.classList.toggle('sel', on);
+        b.setAttribute('aria-checked', String(on));
+      });
+    });
+  }
+  function closeLibSortMenus(){
+    ['libDriveSortMenu', 'libLocalSortMenu', 'libDriveTagMenu', 'libLocalTagMenu'].forEach(function(id){
+      var m = document.getElementById(id);
+      if(m) m.hidden = true;
+    });
+    ['libDriveSortBtn', 'libLocalSortBtn', 'libDriveTagBtn', 'libLocalTagBtn'].forEach(function(id){
+      var b = document.getElementById(id);
+      if(b) b.setAttribute('aria-expanded', 'false');
+    });
+  }
+  /* a press anywhere outside a sort control closes any
+     open sort menu (presses inside are left to their own
+     handlers), mirroring the card 「…」 menus above */
+  document.addEventListener('pointerdown', function(e){
+    if(e.target && e.target.closest && e.target.closest('.lib-sort-wrap')) return;
+    closeLibSortMenus();
+  });
+  function libSortSetup(btnId, menuId, apply){
+    var btn = document.getElementById(btnId);
+    var menu = document.getElementById(menuId);
+    if(!btn || !menu) return;
+    btn.addEventListener('click', function(){
+      var willOpen = menu.hidden;
+      closeLibSortMenus();
+      closeAllLibMenus();
+      if(willOpen){
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+    menu.querySelectorAll('button[data-sort]').forEach(function(b){
+      b.addEventListener('click', function(){
+        apply(b.getAttribute('data-sort'));
+        saveBrowserPrefs();
+        syncLibSortMenus();
+        closeLibSortMenus();
+      });
+    });
+  }
+  libSortSetup('libDriveSortBtn', 'libDriveSortMenu', function(mode){
+    libSortDrive = mode;
+    if(driveLibCache) renderDriveLibrary(driveLibCache);
+  });
+  libSortSetup('libLocalSortBtn', 'libLocalSortMenu', function(mode){
+    libSortLocal = mode;
+    if(libLocalCache) renderLocalGrid(libLocalCache, true);
+  });
+  syncLibSortMenus();
+  /* ----- shelf view mode （表示形式） -----
+     Beside each shelf's sort button sits one more
+     icon-only button: a toggle that flips that shelf
+     between the thumbnail grid ('grid', the way the
+     shelves have always looked) and a list view ('list')
+     — one row per file, name on the left and the size ・
+     更新日時 meta on the right, Drive / Explorer style
+     (see the .lib-list CSS; the cards themselves are
+     unchanged, only the grid's layout class differs).
+     Per shelf and browser-saved like the sort order, so
+     each shelf reopens in the view it was left in. The
+     render functions re-apply the class on every call;
+     the toggle itself flips the class on the spot. */
+  var libViewDrive = 'grid';
+  var libViewLocal = 'grid';
+  function syncLibViewButtons(){
+    [['libDriveViewBtn', libViewDrive], ['libLocalViewBtn', libViewLocal]].forEach(function(pair){
+      var btn = document.getElementById(pair[0]);
+      if(!btn) return;
+      var list = pair[1] === 'list';
+      btn.classList.toggle('is-list', list);
+      btn.setAttribute('aria-label', list ? 'グリッド表示に切り替える' : 'リスト表示に切り替える');
+    });
+  }
+  function libViewSetup(btnId, gridId, apply){
+    var btn = document.getElementById(btnId);
+    if(!btn) return;
+    btn.addEventListener('click', function(){
+      var list = apply();
+      var grid = document.getElementById(gridId);
+      if(grid) grid.classList.toggle('lib-list', list);
+      saveBrowserPrefs();
+      syncLibViewButtons();
+    });
+  }
+  libViewSetup('libDriveViewBtn', 'libDriveGrid', function(){
+    libViewDrive = libViewDrive === 'list' ? 'grid' : 'list';
+    return libViewDrive === 'list';
+  });
+  libViewSetup('libLocalViewBtn', 'libLocalGrid', function(){
+    libViewLocal = libViewLocal === 'list' ? 'grid' : 'list';
+    return libViewLocal === 'list';
+  });
+  syncLibViewButtons();
   document.getElementById('libLocalRegisterBtn').addEventListener('click', localLibRegisterCurrent);
   document.getElementById('libDriveRegisterBtn').addEventListener('click', driveRegisterCurrent);
-  /* the header's gear button opens the app's settings (the
-     same view the menu's 「設定」 entry opens). The drawer
-     paints UNDER this page (z 41 vs 56), so the page hides
-     while the drawer is up; setDrawer brings it back when
-     the drawer closes (libSettingsReturn), landing the
-     reader on the shelf they came from */
-  document.getElementById('libSettingsBtn').addEventListener('click', function(){
-    libSettingsReturn = true;
+  /* the header's gear button opens the full-screen
+     settings page — an independent page like this library
+     page, NOT the work screen's drawer. The drawer's own
+     設定 view is moved into the page's body for as long
+     as the page is up, so the sliders and switches there
+     are the very controls the menu's settings use: a
+     change made on either side is the same change, and
+     the two can never drift apart. While the view sits
+     in the page it carries the in-fullpage class, which
+     is what swaps the visible cards (see the CSS):
+     Googleドライブ連携 / ライブラリ / テーマ（the 紙の
+     温かみ slider aside) / その他 on this page, the
+     work-side cards only back in the drawer. Closing
+     the page moves the view back to its home slot in
+     the drawer and lands the reader on the shelf they
+     came from. */
+  var settingsViewEl = document.getElementById('view-settings');
+  var settingsViewHome = null; // {parent, next} captured on first open
+  function openSettingsPage(){
+    if(!settingsViewHome){
+      settingsViewHome = { parent: settingsViewEl.parentNode, next: settingsViewEl.nextSibling };
+    }
+    document.getElementById('settingsPageBody').appendChild(settingsViewEl);
+    settingsViewEl.classList.add('in-fullpage');
+    settingsViewEl.hidden = false;
     document.getElementById('libraryPage').hidden = true;
-    setDrawer(true);
-    showDrawerView('settings');
-  });
+    document.getElementById('settingsPage').hidden = false;
+    document.getElementById('settingsPageBody').scrollTop = 0;
+  }
+  function closeSettingsPage(){
+    var sp = document.getElementById('settingsPage');
+    if(!sp || sp.hidden) return;
+    sp.hidden = true;
+    settingsViewEl.classList.remove('in-fullpage');
+    settingsViewEl.hidden = true;
+    if(settingsViewHome && settingsViewHome.parent){
+      settingsViewHome.parent.insertBefore(settingsViewEl, settingsViewHome.next);
+    }
+    document.getElementById('libraryPage').hidden = false;
+    refreshLibraryShelf(false);
+  }
+  document.getElementById('libSettingsBtn').addEventListener('click', openSettingsPage);
+  document.getElementById('settingsPageBack').addEventListener('click', closeSettingsPage);
   function libSelectTab(tab){
     if(libCurrentTab === tab) return;
     libCurrentTab = tab;
@@ -13933,6 +14482,11 @@
   document.getElementById('menuLibraryBtn').addEventListener('click', function(){
     setDrawer(false);
     openLibraryPage('drive');
+  });
+  document.getElementById('libDriveNoteClose').addEventListener('click', function(){
+    libDriveNoteDismissed = true;
+    var bar = document.getElementById('libDriveBar');
+    if(bar) bar.hidden = true;
   });
   document.getElementById('libDriveConnectBtn').addEventListener('click', driveRequestConnect);
   document.getElementById('libDriveResumeBtn').addEventListener('click', driveResumeFromDrive);
@@ -14009,13 +14563,18 @@
     cover.addEventListener('click', onOpen);
     return cover;
   }
-  /* one card: cover, name, meta line, and the 「…」 button
-     in the top-right corner whose menu gathers the card's
-     actions （名前変更 / 表紙変更 / 削除）. The shelves'
-     actions differ, so the card is assembled from
-     callbacks; the meta element is handed back for the
+  /* one card: cover, name, meta line, tag chips, and the
+     「…」 button in the top-right corner whose menu
+     gathers the card's actions （名前変更 / 表紙変更 /
+     削除）. The shelves' actions differ, so the card is
+     assembled from callbacks; extraMenuItems (optional)
+     are inserted before 削除 — the local shelf's
+     Googleドライブに同期 and both shelves' タグを編集
+     ride in through it — and tagDefs (optional) are the
+     item's tags, rendered as colour-dot chips under the
+     meta line. The meta element is handed back for the
      caller to fill. */
-  function libCardEl(name, mime, thumbSrc, onOpen, onRename, onDelete, onCover){
+  function libCardEl(name, mime, thumbSrc, onOpen, onRename, onDelete, onCover, extraMenuItems, tagDefs){
     var card = document.createElement('div');
     card.className = 'lib-card';
     card.appendChild(libCoverEl(name, mime, thumbSrc, onOpen));
@@ -14029,6 +14588,19 @@
     var meta = document.createElement('div');
     meta.className = 'lib-meta';
     card.appendChild(meta);
+    var tagsBox = document.createElement('div');
+    tagsBox.className = 'lib-card-tags';
+    (tagDefs || []).forEach(function(def){
+      var chip = document.createElement('span');
+      chip.className = 'lib-tag-chip';
+      var dot = document.createElement('span');
+      dot.className = 'lib-tag-dot';
+      dot.style.background = def.color || '#888888';
+      chip.appendChild(dot);
+      chip.appendChild(document.createTextNode(def.name || ''));
+      tagsBox.appendChild(chip);
+    });
+    card.appendChild(tagsBox);
     var menu = document.createElement('div');
     menu.className = 'lib-menu';
     menu.hidden = true;
@@ -14045,6 +14617,9 @@
     }
     addMenuItem('名前変更', false, onRename);
     if(onCover) addMenuItem('表紙変更', false, onCover);
+    (extraMenuItems || []).forEach(function(item){
+      addMenuItem(item.label, false, item.fn);
+    });
     addMenuItem('削除', true, onDelete);
     var menuBtn = document.createElement('button');
     menuBtn.type = 'button';
@@ -14103,6 +14678,141 @@
   function downscaleCoverBlob(file){
     return localLibMakeThumb(file, (file && file.type) || 'image/jpeg', (file && file.name) || 'cover.jpg')
       .then(function(b){ return b || file; }, function(){ return file; });
+  }
+  /* ---------- cover source choice + text covers ----------
+     表紙変更 first asks how the cover is made: pick an
+     image (the original flow) or build one from text —
+     the reader types the words and picks any background
+     colour (the colour input is the free picker; the
+     swatches are shortcuts), watches the preview, and
+     the cover is generated as an image in the cover
+     frame's own 3:4 shape. Either way the result is one
+     JPEG blob handed to the shelf's own set-cover path,
+     so both shelves treat the two sources alike. */
+  function chooseCoverSource(onBlob){
+    askYesNo('表紙の作り方を選んでください。', function(){
+      pickCoverImage(function(file){
+        downscaleCoverBlob(file).then(onBlob);
+      });
+    }, { yesText: '画像を選ぶ', noText: 'キャンセル', altText: '文字で作る',
+         onAlt: function(){ openTextCoverDialog(onBlob); } });
+  }
+  var textCoverCb = null;
+  var TEXT_COVER_COLORS = ['#3a6ea5', '#e60012', '#0b7a43', '#e8a13a', '#7a4fa3', '#4a4a55', '#f2e3c9', '#ffffff'];
+  function textCoverTextColor(bg){
+    /* black or white text, whichever reads on the picked
+       background (relative luminance) */
+    var hex = String(bg || '').replace('#', '');
+    if(!/^[0-9a-fA-F]{6}$/.test(hex)) return '#ffffff';
+    var r = parseInt(hex.slice(0, 2), 16) / 255, g = parseInt(hex.slice(2, 4), 16) / 255, b = parseInt(hex.slice(4, 6), 16) / 255;
+    var lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return lum > 0.6 ? '#26232a' : '#ffffff';
+  }
+  function syncTextCoverPreview(){
+    var text = document.getElementById('textCoverInput').value;
+    var color = document.getElementById('textCoverColor').value;
+    var prev = document.getElementById('textCoverPreview');
+    prev.style.background = color;
+    var span = document.getElementById('textCoverPreviewText');
+    span.textContent = text || '表紙';
+    span.style.color = textCoverTextColor(color);
+    document.querySelectorAll('#textCoverSwatches .textcover-swatch').forEach(function(s){
+      s.classList.toggle('sel', s.getAttribute('data-color') === color);
+    });
+  }
+  function openTextCoverDialog(onBlob){
+    textCoverCb = onBlob;
+    var err = document.getElementById('textCoverError');
+    err.hidden = true; err.textContent = '';
+    document.getElementById('textCoverInput').value = '';
+    document.getElementById('textCoverColor').value = '#3a6ea5';
+    var sw = document.getElementById('textCoverSwatches');
+    if(!sw.firstChild){
+      TEXT_COVER_COLORS.forEach(function(c){
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'textcover-swatch';
+        b.style.background = c;
+        b.setAttribute('data-color', c);
+        b.setAttribute('aria-label', '背景色 ' + c);
+        b.addEventListener('click', function(){
+          document.getElementById('textCoverColor').value = c;
+          syncTextCoverPreview();
+        });
+        sw.appendChild(b);
+      });
+    }
+    syncTextCoverPreview();
+    document.getElementById('textCoverBackdrop').hidden = false;
+    document.getElementById('textCoverInput').focus();
+  }
+  function closeTextCoverDialog(){
+    document.getElementById('textCoverBackdrop').hidden = true;
+    textCoverCb = null;
+  }
+  document.getElementById('textCoverInput').addEventListener('input', syncTextCoverPreview);
+  document.getElementById('textCoverColor').addEventListener('input', syncTextCoverPreview);
+  document.getElementById('textCoverCancelBtn').addEventListener('click', closeTextCoverDialog);
+  document.getElementById('textCoverBackdrop').addEventListener('click', function(e){
+    if(e.target === this) closeTextCoverDialog();
+  });
+  document.getElementById('textCoverOkBtn').addEventListener('click', function(){
+    var text = document.getElementById('textCoverInput').value.replace(/^\s+|\s+$/g, '');
+    var err = document.getElementById('textCoverError');
+    if(!text){ err.textContent = '表紙の文字を入力してください。'; err.hidden = false; return; }
+    err.hidden = true;
+    buildTextCoverBlob(text, document.getElementById('textCoverColor').value).then(function(blob){
+      var cb = textCoverCb;
+      closeTextCoverDialog();
+      if(cb && blob) cb(blob);
+      else if(cb) toast('表紙を作成できませんでした。');
+    });
+  });
+  /* draw the text cover: 480×640 (the shelves' 3:4 cover
+     frame), the picked colour as the ground, the words
+     centred and wrapped by characters, the type shrunk
+     until everything fits — the same picture the preview
+     showed */
+  function buildTextCoverBlob(text, bg){
+    var W = 480, H = 640;
+    var canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = bg || '#3a6ea5';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = textCoverTextColor(bg);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var fontFamily = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif';
+    var size = 92;
+    var lines = [text];
+    while(size > 20){
+      ctx.font = '800 ' + size + 'px ' + fontFamily;
+      lines = wrapCoverText(ctx, text, W - 72);
+      if(lines.length <= 4) break;
+      size -= 6;
+    }
+    var lineH = size * 1.45;
+    var y = H / 2 - lineH * (lines.length - 1) / 2;
+    lines.forEach(function(l){
+      ctx.fillText(l, W / 2, y);
+      y += lineH;
+    });
+    return new Promise(function(resolve){
+      if(canvas.toBlob) canvas.toBlob(function(b){ resolve(b || null); }, 'image/jpeg', 0.88);
+      else resolve(null);
+    });
+  }
+  function wrapCoverText(ctx, text, maxWidth){
+    var lines = [];
+    var cur = '';
+    String(text).split('').forEach(function(ch){
+      var next = cur + ch;
+      if(cur && ctx.measureText(next).width > maxWidth){ lines.push(cur); cur = ch; }
+      else cur = next;
+    });
+    if(cur || !lines.length) lines.push(cur);
+    return lines;
   }
   /* ---------- rename dialog （名前変更ダイアログ） ----------
      Renaming happens in the centred popup (#renameBackdrop),
@@ -14178,6 +14888,440 @@
     return null;
   }
 
+  /* ---------- library tags （タグ） ----------
+     Tags are the reader's own labels: each has a name and
+     a colour they picked, and any number of them can ride
+     on a library item, on either shelf. Definitions live
+     in this browser's tag store (localStorage, beside the
+     other browser-saved preferences); the assignments
+     live WITH each item's own data — a この端末 record
+     carries its tag ids on the record itself, and a
+     Googleドライブ item carries them inside its session
+     JSON (the head's tags field, written by
+     buildSessionJsonBlob from the open work's workTags
+     and restored by applyRestoredSession), so a tag
+     travels with the item it labels. The drive shelf
+     cannot read every file's JSON just to draw its
+     cards, so the store also keeps a per-file cache of
+     the drive assignments (store.drive), refreshed
+     whenever tags are edited here, whenever the open
+     work's JSON is uploaded, and from the JSON itself
+     when an item is opened — the JSON stays the
+     canonical copy. Tag definitions found inside an
+     opened JSON that this device has never seen are
+     adopted into the store (adoptTagDef), so a tag made
+     on another device arrives with its item. */
+  var TAG_STORE_KEY = 'redsheet-tags-v1';
+  var tagStoreCache = null;
+  function loadTagStore(){
+    if(tagStoreCache) return tagStoreCache;
+    var store = { defs: [], drive: {} };
+    try{
+      var raw = JSON.parse(localStorage.getItem(TAG_STORE_KEY) || 'null');
+      if(raw){
+        if(Array.isArray(raw.defs)){
+          raw.defs.forEach(function(d){
+            if(d && d.id && d.name) store.defs.push({ id: String(d.id), name: String(d.name), color: validTagColor(d.color) });
+          });
+        }
+        if(raw.drive && typeof raw.drive === 'object'){
+          Object.keys(raw.drive).forEach(function(k){
+            if(Array.isArray(raw.drive[k])) store.drive[k] = raw.drive[k].filter(function(x){ return typeof x === 'string'; });
+          });
+        }
+      }
+    }catch(e){}
+    tagStoreCache = store;
+    return store;
+  }
+  function validTagColor(c){
+    return /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : '#888888';
+  }
+  function saveTagStore(){
+    try{ localStorage.setItem(TAG_STORE_KEY, JSON.stringify(loadTagStore())); }catch(e){}
+  }
+  function tagDefById(id){
+    var found = null;
+    loadTagStore().defs.forEach(function(d){ if(d.id === id) found = d; });
+    return found;
+  }
+  function adoptTagDef(t){
+    if(!t || !t.id || !t.name) return;
+    if(tagDefById(String(t.id))) return;
+    loadTagStore().defs.push({ id: String(t.id), name: String(t.name), color: validTagColor(t.color) });
+    saveTagStore();
+  }
+  function tagDefsFor(ids){
+    return (ids || []).map(function(id){ return tagDefById(id); }).filter(Boolean);
+  }
+  function tagObjectsFor(ids){
+    return tagDefsFor(ids).map(function(d){ return { id: d.id, name: d.name, color: d.color }; });
+  }
+  /* the open work's tags (ids): embedded into every
+     session JSON the work produces and restored from
+     the JSON it came from, so the two library beats keep
+     both shelves' copies carrying them */
+  var workTags = [];
+  function workTagObjects(){ return tagObjectsFor(workTags); }
+  /* a drive item's tag ids, from the shelf's cache */
+  function driveItemTags(f){
+    var store = loadTagStore();
+    return (f && f.id && store.drive[f.id]) ? store.drive[f.id].slice() : [];
+  }
+  function setDriveItemTags(fileId, ids){
+    if(!fileId) return;
+    var store = loadTagStore();
+    if(ids && ids.length) store.drive[fileId] = ids.slice();
+    else delete store.drive[fileId];
+    saveTagStore();
+  }
+  /* a session JSON with its head's tags field replaced:
+     the head is everything before the ,"files":[ marker,
+     so the (possibly large) embedded sources are never
+     parsed or rebuilt — the new head is spliced onto the
+     untouched rest */
+  function sessionJsonWithTags(blob, tagObjs){
+    if(!blob || typeof blob.text !== 'function') return Promise.reject(new Error('session-shape'));
+    return blob.text().then(function(text){
+      var marker = ',"files":[';
+      var idx = text.indexOf(marker);
+      if(idx < 0) throw new Error('session-shape');
+      var head = null;
+      try{ head = JSON.parse(text.slice(0, idx) + '}'); }
+      catch(e){ throw new Error('session-shape'); }
+      if(!head || head.app !== 'red-sheet-app') throw new Error('session-shape');
+      head.tags = tagObjs || [];
+      var newHead = JSON.stringify(head);
+      return new Blob([newHead.slice(0, -1) + text.slice(idx)], { type: 'application/json' });
+    });
+  }
+  function itemPassesTagFilter(ids, filter){
+    if(!filter || !filter.length) return true;
+    var have = ids || [];
+    return filter.every(function(id){ return have.indexOf(id) >= 0; });
+  }
+
+  /* ----- tag editor dialog ----- */
+  var tagEditor = null; // { ids: [...], apply: function(ids) }
+  function openTagEditor(itemName, currentIds, apply){
+    tagEditor = { ids: (currentIds || []).slice(), apply: apply };
+    document.getElementById('tagItemName').textContent = '「' + (libraryDisplayName(itemName) || '') + '」につけるタグ';
+    var err = document.getElementById('tagError');
+    err.hidden = true; err.textContent = '';
+    document.getElementById('tagNewName').value = '';
+    renderTagEditorList();
+    document.getElementById('tagBackdrop').hidden = false;
+  }
+  function closeTagEditor(){
+    document.getElementById('tagBackdrop').hidden = true;
+    tagEditor = null;
+  }
+  function renderTagEditorList(){
+    var list = document.getElementById('tagList');
+    if(!list) return;
+    while(list.firstChild) list.removeChild(list.firstChild);
+    var defs = loadTagStore().defs;
+    var empty = document.getElementById('tagEmpty');
+    if(empty) empty.hidden = defs.length > 0;
+    defs.forEach(function(def){
+      var row = document.createElement('div');
+      row.className = 'tag-row';
+      var dot = document.createElement('span');
+      dot.className = 'lib-tag-dot';
+      dot.style.background = def.color;
+      row.appendChild(dot);
+      var nm = document.createElement('span');
+      nm.className = 'tag-row-name';
+      nm.textContent = def.name;
+      row.appendChild(nm);
+      var on = !!tagEditor && tagEditor.ids.indexOf(def.id) >= 0;
+      var toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'tag-toggle' + (on ? ' on' : '');
+      toggle.textContent = on ? '付けている' : '付ける';
+      toggle.setAttribute('aria-pressed', String(on));
+      toggle.addEventListener('click', function(){
+        if(!tagEditor) return;
+        var i = tagEditor.ids.indexOf(def.id);
+        if(i >= 0) tagEditor.ids.splice(i, 1); else tagEditor.ids.push(def.id);
+        tagEditor.apply(tagEditor.ids.slice());
+        renderTagEditorList();
+      });
+      row.appendChild(toggle);
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'tag-del';
+      del.textContent = '✕';
+      del.setAttribute('aria-label', 'タグ「' + def.name + '」を削除');
+      del.addEventListener('click', function(){
+        /* inline two-tap confirm: the shared confirm
+           dialog (z 65) would open UNDER this dialog
+           (z 67) and could not be read */
+        if(del.getAttribute('data-armed') === '1'){
+          deleteTagDef(def);
+        } else {
+          del.setAttribute('data-armed', '1');
+          del.textContent = '削除？';
+          del.style.color = 'var(--red)';
+          setTimeout(function(){
+            del.setAttribute('data-armed', '0');
+            del.textContent = '✕';
+            del.style.color = '';
+          }, 3000);
+        }
+      });
+      row.appendChild(del);
+      list.appendChild(row);
+    });
+  }
+  /* deleting a tag itself: out of the store, off every
+     item this device knows about (local records are
+     rewritten in place; drive assignments leave the
+     cache, and the copies embedded in drive JSONs are
+     dropped the next time each is written — a stale id
+     in an untouched file simply matches no definition
+     and shows nowhere), and out of both shelves'
+     filters */
+  function deleteTagDef(def){
+    var store = loadTagStore();
+    store.defs = store.defs.filter(function(d){ return d.id !== def.id; });
+    Object.keys(store.drive).forEach(function(k){
+      store.drive[k] = (store.drive[k] || []).filter(function(id){ return id !== def.id; });
+    });
+    saveTagStore();
+    if(tagEditor){
+      var i = tagEditor.ids.indexOf(def.id);
+      if(i >= 0){ tagEditor.ids.splice(i, 1); tagEditor.apply(tagEditor.ids.slice()); }
+      renderTagEditorList();
+    }
+    if(workTags.indexOf(def.id) >= 0){
+      workTags = workTags.filter(function(id){ return id !== def.id; });
+      localLibrarySig = null;
+      driveLibrarySig = null;
+    }
+    libTagFilterDrive = libTagFilterDrive.filter(function(id){ return id !== def.id; });
+    libTagFilterLocal = libTagFilterLocal.filter(function(id){ return id !== def.id; });
+    syncLibTagFilterButtons();
+    if(window.indexedDB){
+      libIdbAll().then(function(recs){
+        var chain = Promise.resolve();
+        recs.forEach(function(r){
+          if(r.tags && r.tags.indexOf(def.id) >= 0){
+            r.tags = r.tags.filter(function(id){ return id !== def.id; });
+            chain = chain.then(function(){ return libIdbPut(r); });
+          }
+        });
+        return chain;
+      }).then(function(){
+        libLocalCache = null;
+        var page = document.getElementById('libraryPage');
+        if(page && !page.hidden && libCurrentTab === 'local') renderLocalShelf(false);
+      }, function(){});
+    }
+    if(driveLibCache) renderDriveLibrary(driveLibCache);
+    toast('タグ「' + def.name + '」を削除しました。');
+  }
+  document.getElementById('tagCloseBtn').addEventListener('click', closeTagEditor);
+  document.getElementById('tagBackdrop').addEventListener('click', function(e){
+    if(e.target === this) closeTagEditor();
+  });
+  document.getElementById('tagCreateBtn').addEventListener('click', function(){
+    var nameInput = document.getElementById('tagNewName');
+    var name = nameInput.value.replace(/^\s+|\s+$/g, '');
+    var err = document.getElementById('tagError');
+    if(!name){ err.textContent = 'タグの名前を入力してください。'; err.hidden = false; return; }
+    var store = loadTagStore();
+    var dup = null;
+    store.defs.forEach(function(d){ if(d.name === name) dup = d; });
+    if(dup){ err.textContent = '同じ名前のタグがすでにあります。'; err.hidden = false; return; }
+    err.hidden = true; err.textContent = '';
+    var def = {
+      id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      name: name,
+      color: validTagColor(document.getElementById('tagNewColor').value)
+    };
+    store.defs.push(def);
+    saveTagStore();
+    nameInput.value = '';
+    /* a tag made here is made FOR this item: it attaches
+       straight away */
+    if(tagEditor){
+      if(tagEditor.ids.indexOf(def.id) < 0) tagEditor.ids.push(def.id);
+      tagEditor.apply(tagEditor.ids.slice());
+    }
+    renderTagEditorList();
+    toast('タグ「' + name + '」を作りました。');
+  });
+
+  /* ----- per-shelf tag application ----- */
+  function openTagEditorForLocal(rec){
+    openTagEditor(rec.name, rec.tags || [], function(ids){ applyLocalItemTags(rec, ids); });
+  }
+  function applyLocalItemTags(rec, ids){
+    rec.tags = ids.slice();
+    function finish(){ renderLocalGrid(libLocalCache || [rec], true); }
+    if(localLibraryName === rec.name){
+      /* the item IS the open work: the live tag state
+         follows, and both library beats rewrite the
+         stored JSONs (record and drive copy alike) from
+         it on their next pass */
+      workTags = ids.slice();
+      localLibrarySig = null;
+      driveLibrarySig = null;
+      libIdbPut(rec).then(finish, finish);
+      return;
+    }
+    if(!/\.json$/i.test(rec.name || '')){
+      /* a legacy raw record has no JSON to carry the
+         tags: they live on the record alone */
+      libIdbPut(rec).then(finish, finish);
+      return;
+    }
+    /* keep the tags inside the record's own JSON too, so
+       they travel with the item's data */
+    sessionJsonWithTags(rec.blob, tagObjectsFor(ids)).then(function(newBlob){
+      rec.blob = newBlob;
+      rec.size = newBlob.size;
+      return libIdbPut(rec);
+    }).then(finish, function(){
+      libIdbPut(rec).then(finish, finish);
+    });
+  }
+  function openTagEditorForDrive(f){
+    openTagEditor(f.name, driveItemTags(f), function(ids){ applyDriveItemTags(f, ids); });
+  }
+  function applyDriveItemTags(f, ids){
+    setDriveItemTags(f.id, ids);
+    if(driveLibCache) renderDriveLibrary(driveLibCache);
+    if(driveLibraryName === f.name){
+      /* the item IS the open work: the live tag state
+         follows and the drive beat rewrites its JSON
+         with the new tags */
+      workTags = ids.slice();
+      driveLibrarySig = null;
+      driveSyncLibrarySession(false);
+      return;
+    }
+    if(!/\.json$/i.test(f.name || '')) return; /* a legacy raw file: the tags live in this device's store */
+    if(!driveConnected()){
+      toast('タグはこの端末に保存しました。ドライブ側のJSONへの反映は、連携中にこのアイテムを開いたときに行われます。');
+      return;
+    }
+    /* write the tags into the item's own JSON on Drive:
+       download, splice the head, re-upload under the
+       same id — the item's data keeps its tags with it */
+    driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id) + '?alt=media').then(function(r){
+      if(!r.ok) throw new Error('drive-download');
+      return r.blob();
+    }).then(function(blob){
+      return sessionJsonWithTags(blob, tagObjectsFor(ids));
+    }).then(function(newBlob){
+      return driveUpload(f.name, newBlob, f.id);
+    }).then(function(){
+      toast('タグを保存しました。');
+      driveRefreshLibrary();
+    }, function(){
+      toast('タグをドライブに保存できませんでした。この端末には保存されています。');
+    });
+  }
+
+  /* ----- tag filter （タグで絞り込み） -----
+     One more icon in each shelf's 「全○件」 row, beside
+     並び替え and the view toggle: its menu lists every
+     tag, and each tap toggles that tag in the shelf's
+     filter. An item stays on show only while it carries
+     EVERY selected tag. The filter is per shelf and
+     lives only for this page session; the button wears
+     the soft red fill while its shelf is filtered. */
+  var libTagFilterDrive = [];
+  var libTagFilterLocal = [];
+  function syncLibTagFilterButtons(){
+    var db = document.getElementById('libDriveTagBtn');
+    if(db) db.classList.toggle('filtering', libTagFilterDrive.length > 0);
+    var lb = document.getElementById('libLocalTagBtn');
+    if(lb) lb.classList.toggle('filtering', libTagFilterLocal.length > 0);
+  }
+  function libTagFilterSetup(btnId, menuId, getFilter, applyFilter){
+    var btn = document.getElementById(btnId);
+    var menu = document.getElementById(menuId);
+    if(!btn || !menu) return;
+    function rebuild(){
+      var filter = getFilter();
+      while(menu.firstChild) menu.removeChild(menu.firstChild);
+      if(filter.length){
+        var clear = document.createElement('button');
+        clear.type = 'button';
+        clear.className = 'lib-tag-clear';
+        clear.textContent = '絞り込みを解除';
+        clear.addEventListener('click', function(){
+          applyFilter([]);
+          rebuild();
+        });
+        menu.appendChild(clear);
+      }
+      var defs = loadTagStore().defs;
+      if(!defs.length){
+        var none = document.createElement('button');
+        none.type = 'button';
+        none.disabled = true;
+        none.textContent = 'タグがありません';
+        menu.appendChild(none);
+        return;
+      }
+      defs.forEach(function(def){
+        var on = filter.indexOf(def.id) >= 0;
+        var b = document.createElement('button');
+        b.type = 'button';
+        if(on) b.className = 'sel';
+        b.setAttribute('role', 'menuitemcheckbox');
+        b.setAttribute('aria-checked', String(on));
+        var ck = document.createElement('span');
+        ck.className = 'lib-sort-ck';
+        ck.setAttribute('aria-hidden', 'true');
+        ck.textContent = '✓';
+        b.appendChild(ck);
+        var dot = document.createElement('span');
+        dot.className = 'lib-tag-dot';
+        dot.style.background = def.color;
+        b.appendChild(dot);
+        b.appendChild(document.createTextNode(def.name));
+        b.addEventListener('click', function(){
+          var cur = getFilter().slice();
+          var i = cur.indexOf(def.id);
+          if(i >= 0) cur.splice(i, 1); else cur.push(def.id);
+          applyFilter(cur);
+          rebuild();
+        });
+        menu.appendChild(b);
+      });
+    }
+    btn.addEventListener('click', function(){
+      var willOpen = menu.hidden;
+      closeLibSortMenus();
+      closeAllLibMenus();
+      if(willOpen){
+        rebuild();
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+  }
+  libTagFilterSetup('libDriveTagBtn', 'libDriveTagMenu',
+    function(){ return libTagFilterDrive; },
+    function(ids){
+      libTagFilterDrive = ids;
+      syncLibTagFilterButtons();
+      if(driveLibCache) renderDriveLibrary(driveLibCache);
+    });
+  libTagFilterSetup('libLocalTagBtn', 'libLocalTagMenu',
+    function(){ return libTagFilterLocal; },
+    function(ids){
+      libTagFilterLocal = ids;
+      syncLibTagFilterButtons();
+      if(libLocalCache) renderLocalGrid(libLocalCache, true);
+    });
+  syncLibTagFilterButtons();
+
   /* ----- Googleドライブ shelf ----- */
   /* the unlinked side of the shelf: the 連携 prompt shows
      while there is no live token (with the expiry note when
@@ -14189,6 +15333,18 @@
     if(!note) return;
     var conn = driveConnected();
     note.hidden = conn;
+    /* the shelf's 更新 button exists only while linked:
+       with no connection there is nothing to re-fetch.
+       The sort / view controls beside it follow it: with
+       no listing on show there is nothing to arrange */
+    var drb = document.getElementById('libDriveRefreshBtn');
+    if(drb) drb.hidden = !conn;
+    var dsw = document.getElementById('libDriveSortWrap');
+    if(dsw) dsw.hidden = !conn;
+    var dvb = document.getElementById('libDriveViewBtn');
+    if(dvb) dvb.hidden = !conn;
+    var dtw = document.getElementById('libDriveTagWrap');
+    if(dtw) dtw.hidden = !conn;
     var sub = document.getElementById('libDriveNoteSub');
     if(sub) sub.textContent = (!conn && driveExpired)
       ? '連携の有効期限が切れています。もう一度連携してください。' : '';
@@ -14222,11 +15378,26 @@
     if(note) note.hidden = true;
     var grid = document.getElementById('libDriveGrid');
     if(!grid) return;
+    grid.classList.toggle('lib-list', libViewDrive === 'list');
     /* defensive: the autosave file never becomes a card,
        even if a caller passes the raw listing */
     var visibleFiles = (files || []).filter(function(f){ return !isDriveAutosaveFile(f) && !isDriveThumbFile(f); });
+    /* the shelf's chosen sort order, applied before the
+       signature is taken: switching the order changes the
+       signature, so the grid rebuilds in the new order */
+    visibleFiles = libSortedItems(visibleFiles, libSortDrive,
+      function(f){ return libraryDisplayName(f.name); },
+      function(f){ return Date.parse(f.modifiedTime || '') || 0; });
+    /* the shelf's tag filter: an item stays on show only
+       while it carries every selected tag. Applied before
+       the signature, so changing the filter (or an item's
+       tags) rebuilds the grid */
+    var driveTotalCount = visibleFiles.length;
+    visibleFiles = visibleFiles.filter(function(f){
+      return itemPassesTagFilter(driveItemTags(f), libTagFilterDrive);
+    });
     var sig = visibleFiles.map(function(f){
-      return f.id + ':' + (f.name || '') + ':' + (f.modifiedTime || '') + ':' + (f.size || '');
+      return f.id + ':' + (f.name || '') + ':' + (f.modifiedTime || '') + ':' + (f.size || '') + ':' + driveItemTags(f).join(',');
     }).join('|') + '#' + Object.keys(driveThumbFiles).sort().map(function(k){
       var t = driveThumbFiles[k];
       return k + ':' + t.id + ':' + (t.modifiedTime || '');
@@ -14237,9 +15408,26 @@
       visibleFiles.forEach(function(f){ grid.appendChild(driveShelfCardEl(f)); });
     }
     var emp = document.getElementById('libDriveEmpty');
-    if(emp) emp.hidden = visibleFiles.length > 0;
+    if(emp){
+      if(libTagFilterDrive.length && driveTotalCount > 0 && !visibleFiles.length){
+        emp.textContent = 'このタグのファイルはありません。';
+        emp.hidden = false;
+      } else {
+        /* the default empty line is syncLibManualButtons'
+           wording (it follows the auto-registration
+           setting); restore it whenever the tag line is
+           not the one on show */
+        var driveOff = (typeof libAutoDrive !== 'undefined' && !libAutoDrive);
+        emp.textContent = driveOff
+          ? 'まだファイルがありません。ファイルを開いたあと、「今の作業をライブラリに登録する」ボタンで登録できます。'
+          : 'まだファイルがありません。PDFや画像を開くと、ここに自動で保存されます。';
+        emp.hidden = visibleFiles.length > 0;
+      }
+    }
     var st = document.getElementById('libDriveStatus');
-    if(st) st.textContent = visibleFiles.length ? '全' + visibleFiles.length + '件' : '';
+    if(st) st.textContent = libTagFilterDrive.length
+      ? (visibleFiles.length ? '絞り込み中：' + visibleFiles.length + '件 / 全' + driveTotalCount + '件' : '')
+      : (visibleFiles.length ? '全' + visibleFiles.length + '件' : '');
     syncDriveResumeUI();
   }
   /* a cover's display URL, taken from the listing's
@@ -14277,7 +15465,9 @@
       function(){ driveOpenFile(f); },
       function(){ libDriveStartRename(f); },
       function(){ driveAskDelete(f); },
-      function(){ driveChangeCover(f); });
+      function(){ driveChangeCover(f); },
+      [{ label: 'タグを編集', fn: function(){ openTagEditorForDrive(f); } }],
+      tagDefsFor(driveItemTags(f)));
     var bits = [];
     if(f.size != null && f.size !== '') bits.push(fmtFileSize(Number(f.size)));
     if(f.modifiedTime) bits.push(fmtDateTime(f.modifiedTime));
@@ -14452,10 +15642,9 @@
 
   function driveChangeCover(f){
     if(!driveConnected()){ toast('連携の有効期限が切れています。もう一度連携してください。'); return; }
-    pickCoverImage(function(file){
-      downscaleCoverBlob(file).then(function(tb){
-        return driveUploadCoverFor(f, tb);
-      }).then(function(){
+    chooseCoverSource(function(tb){
+      if(!tb){ toast('表紙を変更できませんでした。'); return; }
+      driveUploadCoverFor(f, tb).then(function(){
         toast('表紙を変更しました。');
         driveRefreshLibrary();
       }, function(){
@@ -14648,6 +15837,10 @@
       rec.size = blob.size;
       rec.addedAt = Date.now();
       rec.blob = blob;
+      /* the record mirrors the work's library tags beside
+         the JSON that carries them, so the shelf can draw
+         the chips and filter without reading the blob */
+      rec.tags = workTags.slice();
       var hadThumb = !!rec.thumb;
       return libIdbPut(rec).then(function(){
         /* a saved cover is reused, not re-generated: only a
@@ -14817,16 +16010,132 @@
     var status = document.getElementById('libLocalStatus');
     var empty = document.getElementById('libLocalEmpty');
     if(!grid) return;
-    var sig = recs.map(function(r){
-      return r.id + ':' + (r.name || '') + ':' + (r.addedAt || 0) + ':' + (r.thumb ? r.thumb.size : 0);
+    grid.classList.toggle('lib-list', libViewLocal === 'list');
+    /* the shelf's chosen sort order rides in the
+       signature: switching it rebuilds the grid in the new
+       order, a plain reopen leaves the DOM untouched */
+    var sorted = libSortedItems(recs, libSortLocal,
+      function(r){ return libraryDisplayName(r.name); },
+      function(r){ return r.addedAt || 0; });
+    /* the shelf's tag filter, applied before the
+       signature like the sort: an item stays on show only
+       while it carries every selected tag */
+    var filtered = sorted.filter(function(r){
+      return itemPassesTagFilter(r.tags || [], libTagFilterLocal);
+    });
+    var sig = 'sort=' + libSortLocal + '|' + filtered.map(function(r){
+      return r.id + ':' + (r.name || '') + ':' + (r.addedAt || 0) + ':' + (r.thumb ? r.thumb.size : 0) + ':' + (r.tags || []).join(',');
     }).join('|');
     if(force || sig !== libLocalShelfSig || !grid.firstChild){
       libLocalShelfSig = sig;
       while(grid.firstChild) grid.removeChild(grid.firstChild);
-      recs.forEach(function(rec){ grid.appendChild(localShelfCardEl(rec)); });
+      filtered.forEach(function(rec){ grid.appendChild(localShelfCardEl(rec)); });
     }
-    if(empty) empty.hidden = recs.length > 0;
-    if(status) status.textContent = recs.length ? '全' + recs.length + '件' : '';
+    if(empty){
+      empty.hidden = filtered.length > 0;
+      if(libTagFilterLocal.length && recs.length > 0 && !filtered.length){
+        empty.textContent = 'このタグのファイルはありません。';
+      } else {
+        /* the default line follows the auto-registration
+           setting, exactly as syncLibManualButtons writes
+           it; restore it whenever the tag line is not the
+           one on show */
+        var localOff = (typeof libAutoLocal !== 'undefined' && !libAutoLocal);
+        empty.textContent = localOff
+          ? 'まだファイルがありません。ファイルを開いたあと、「今の作業をライブラリに登録する」ボタンで登録できます。'
+          : 'まだファイルがありません。PDFや画像を開くと、この端末に自動で保存されます。';
+      }
+    }
+    if(status) status.textContent = libTagFilterLocal.length
+      ? (filtered.length ? '絞り込み中：' + filtered.length + '件 / 全' + recs.length + '件' : '')
+      : (recs.length ? '全' + recs.length + '件' : '');
+  }
+  /* ----- sync one この端末 item to Googleドライブ -----
+     The card menu's 「Googleドライブに同期」: the item's
+     own bytes (its session JSON — or, for a legacy
+     record, the raw file) are registered in the
+     redsheet-web folder UNDER THE SAME NAME. A file that
+     already carries that name on Drive is updated in
+     place, never duplicated (the same find-or-create
+     the library sync itself uses); the id it lands on is
+     remembered on the record (rec.driveId). The record's
+     cover goes up as the item's cover sidecar, so the
+     drive shelf shows the same cover. From then on the
+     item is drive-backed like any drive library item:
+     opening it records its name as the work's drive
+     library name (driveOnFilesOpened), so edits made
+     while linked update the drive JSON on the autosave
+     beat; syncing the item while its own work is open
+     binds that name straight away, so the beat picks it
+     up even when drive auto-registration is off.
+     Unlinked, the tap asks for the 連携 first and the
+     sync runs when the token lands (the token callback
+     calls flushPendingLocalDriveSync). */
+  var localDriveSyncBusy = false;
+  var pendingLocalDriveSyncId = null;
+  function localLibSyncToDrive(rec){
+    if(!rec || localDriveSyncBusy) return;
+    if(!driveConnected()){
+      askYesNo('「' + (libraryDisplayName(rec.name) || '') + '」をGoogleドライブに同期するには、ドライブとの連携が必要です。連携しますか？', function(){
+        pendingLocalDriveSyncId = rec.id;
+        /* a stale pending id must never fire on some
+           much later, unrelated 連携 */
+        setTimeout(function(){
+          if(pendingLocalDriveSyncId === rec.id) pendingLocalDriveSyncId = null;
+        }, 5 * 60 * 1000);
+        driveRequestConnect();
+      }, { yesText: '連携する', noText: 'キャンセル' });
+      return;
+    }
+    doLocalDriveSync(rec);
+  }
+  function flushPendingLocalDriveSync(){
+    var id = pendingLocalDriveSyncId;
+    pendingLocalDriveSyncId = null;
+    if(!id || !driveConnected()) return;
+    /* the record may have been renamed or deleted while
+       the sign-in popup was up: re-read the store and
+       sync what is actually there */
+    libIdbAll().then(function(recs){
+      var rec = null;
+      recs.forEach(function(r){ if(r.id === id) rec = r; });
+      if(rec) doLocalDriveSync(rec);
+    }, function(){});
+  }
+  function doLocalDriveSync(rec){
+    if(localDriveSyncBusy) return;
+    localDriveSyncBusy = true;
+    toast('Googleドライブに同期しています…');
+    var name = rec.name;
+    driveFindInFolder(name).then(function(found){
+      /* same name already on Drive → that file is the
+         target; only when the folder has none does the
+         id a previous sync remembered get a say (its
+         file may have been renamed on the Drive side —
+         the upload's metadata puts this item's name back
+         on it) */
+      var targetId = found ? found.id : (rec.driveId || null);
+      return driveUpload(name, rec.blob, targetId).then(function(res){
+        var newId = (res && res.id) || targetId;
+        var coverDone = rec.thumb
+          ? driveUploadCoverFor({ name: name }, rec.thumb).then(function(){}, function(){})
+          : Promise.resolve();
+        return coverDone.then(function(){ return newId; });
+      });
+    }).then(function(newId){
+      localDriveSyncBusy = false;
+      if(newId) rec.driveId = newId;
+      libIdbPut(rec).then(function(){}, function(){});
+      if(localLibraryName === name){
+        driveLibraryName = name;
+        driveLibrarySig = null;
+      }
+      toast('Googleドライブに同期しました。');
+      driveRefreshLibrary();
+    }, function(){
+      localDriveSyncBusy = false;
+      toast('同期できませんでした。通信状態を確認して、もう一度お試しください。');
+    });
   }
   function localShelfCardEl(rec){
     var built = libCardEl(rec.name, rec.mime, localThumbUrl(rec),
@@ -14847,22 +16156,24 @@
         }, { yesText: '削除', noText: 'キャンセル' });
       },
       function(){
-        pickCoverImage(function(file){
-          downscaleCoverBlob(file).then(function(tb){
-            var oldThumb = rec.thumb;
-            rec.thumb = tb;
-            libLocalDropThumbUrl(rec.id);
-            return libIdbPut(rec).then(function(){
-              toast('表紙を変更しました。');
-              renderLocalGrid(libLocalCache || [rec], true);
-            }, function(){
-              rec.thumb = oldThumb;
-              toast('表紙を変更できませんでした。');
-              renderLocalGrid(libLocalCache || [rec], true);
-            });
+        chooseCoverSource(function(tb){
+          if(!tb){ toast('表紙を変更できませんでした。'); return; }
+          var oldThumb = rec.thumb;
+          rec.thumb = tb;
+          libLocalDropThumbUrl(rec.id);
+          libIdbPut(rec).then(function(){
+            toast('表紙を変更しました。');
+            renderLocalGrid(libLocalCache || [rec], true);
+          }, function(){
+            rec.thumb = oldThumb;
+            toast('表紙を変更できませんでした。');
+            renderLocalGrid(libLocalCache || [rec], true);
           });
         });
-      });
+      },
+      [{ label: 'Googleドライブに同期', fn: function(){ localLibSyncToDrive(rec); } },
+       { label: 'タグを編集', fn: function(){ openTagEditorForLocal(rec); } }],
+      tagDefsFor(rec.tags || []));
     var bits = [];
     if(rec.size != null) bits.push(fmtFileSize(Number(rec.size)));
     if(rec.addedAt) bits.push(fmtDateTime(new Date(rec.addedAt).toISOString()));
