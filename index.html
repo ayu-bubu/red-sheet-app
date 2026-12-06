@@ -8,18 +8,34 @@
   /* Set the initial theme before first paint so a device in dark
      mode never flashes the light palette. The default theme mode
      is 「システムの設定に合わせる」, so data-theme starts from the
-     system media query; the main script takes over from there
-     (the moon button and the settings picker can pin it to
-     light / dark afterwards). */
+     system media query — unless the browser itself holds a
+     pinned theme from an earlier visit (the テーマ / その他
+     preferences live in this browser's local storage, see the
+     browser-preferences section in the main script), in which
+     case that pin wins from the very first frame. The main
+     script takes over from there (the moon button and the
+     settings picker can pin it to light / dark afterwards).
+     Storage can be unavailable (private mode, sandboxed
+     frames): the try/catch falls back to the system look. */
+  var initialTheme = null;
+  try{
+    var storedPrefs = JSON.parse(localStorage.getItem('redsheet-prefs-v1') || 'null');
+    if(storedPrefs && (storedPrefs.themeMode === 'dark' || storedPrefs.themeMode === 'light')){
+      initialTheme = storedPrefs.themeMode;
+    }
+  }catch(e){}
   document.documentElement.setAttribute('data-theme',
-    (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    initialTheme || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'));
 </script>
 <link rel="icon" href="data:," />
 <title>赤シートアプリ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700;800&display=swap" rel="stylesheet" />
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<!-- pdf.js is NOT loaded here: it is fetched lazily the first
+     time a PDF is actually opened (see ensurePdfJs in the
+     script), so a session that never touches a PDF starts
+     without that download and parse cost. -->
 <style>
   :root{
     color-scheme:light;
@@ -874,15 +890,13 @@
     .theme-btn svg{transition:none}
   }
   /* theme picker in settings （その他）: three options in one
-     segmented row — ライト / ダーク / システムの設定に合わせる.
-     The picked one fills red like the other active controls;
-     the system option is wider because its label is long */
+     segmented row — ライト / ダーク / システムの設定.
+     The picked one fills red like the other active controls */
   .seg{display:flex;gap:6px;margin-top:4px}
   .seg button{
     flex:1 1 0;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);
     border-radius:10px;padding:8px 4px;font-size:13px;font-weight:700;line-height:1.3;
   }
-  .seg button[data-theme-opt="system"]{flex:1.8 1 0}
   .seg button.sel{background:var(--red);border-color:var(--red);color:#fff}
   .drawer-back{
     width:40px;height:40px;border-radius:50%;border:1px solid var(--line);flex:none;
@@ -1097,6 +1111,32 @@
   .rowbtns .btn{flex:1 1 auto;justify-content:center}
   .switchrow{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14px;font-weight:700}
   .switchrow .spacer{flex:1}
+  /* ---------- 詳細設定 disclosure (シート card) ----------
+     The sheet width / height sliders live behind this
+     disclosure: few readers ever set the size by %, so the
+     card stays short until the triangle is tapped. The
+     triangle points right while closed and rotates to point
+     down while open; the body is a plain [hidden] block, so
+     closing it removes the sliders from the layout entirely
+     (they stay fully wired — selecting a sheet still syncs
+     their values while the section is shut). */
+  .detail-toggle{
+    display:flex;align-items:center;gap:8px;width:100%;min-height:0;
+    background:none;border:0;padding:10px 2px 2px;color:var(--ink);
+    font-size:13.5px;font-weight:800;text-align:left;
+  }
+  .detail-toggle:active{color:var(--red)}
+  .detail-tri{
+    width:0;height:0;flex:none;
+    border-left:6px solid transparent;border-right:6px solid transparent;
+    border-top:8px solid var(--ink-2);
+    transition:transform .2s ease;
+  }
+  .detail-toggle[aria-expanded="false"] .detail-tri{transform:rotate(-90deg)}
+  .detail-body{margin-top:8px}
+  @media (prefers-reduced-motion: reduce){
+    .detail-tri{transition:none}
+  }
   .tgl{
     position:relative;width:56px;height:32px;flex:none;border-radius:99px;border:0;
     background:var(--panel-2);box-shadow:inset 0 0 0 1px var(--line);padding:0;min-height:2rem;
@@ -1588,6 +1628,10 @@
   .start-open-btn{width:100%;justify-content:center}
   .start-resume-btn{width:100%;justify-content:center;margin-top:12px;background:var(--green);border-color:var(--green);color:#fff}
   .start-resume-btn:active{filter:brightness(.92)}
+  .start-autosave-btn{width:100%;justify-content:center;margin-top:12px;background:var(--green);border-color:var(--green);color:#fff}
+  .start-autosave-btn:active{filter:brightness(.92)}
+  .start-card [hidden]{display:none !important}
+  .start-autosave-note{font-size:12.5px;color:var(--ink-2);margin:8px 0 0;line-height:1.6;text-align:center}
   .start-sample-btn{width:100%;justify-content:center;margin-top:12px}
 
 </style>
@@ -1756,6 +1800,11 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
       PDF・画像を開く
     </label>
+    <button class="btn start-autosave-btn" id="startAutosaveBtn" type="button" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+      前回の作業を再開する
+    </button>
+    <p class="start-autosave-note" id="startAutosaveNote" hidden></p>
     <label class="btn file-label start-resume-btn" for="sessionFileInput" role="button" tabindex="0">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
       作業を再開する
@@ -1825,23 +1874,23 @@
     </button>
   </nav>
 
-  <p class="version-label" id="menuVersion">indev 1.9</p>
+  <p class="version-label" id="menuVersion">indev 2.0</p>
 
   <div class="drawer-view" id="view-file" hidden>
   <section class="card" aria-label="ファイル">
     <h3>ファイル</h3>
-    <p class="hint">「開く」は今のページを置き換え、「ページを追加」は後ろにページを追加します。複数ファイルをまとめて選ぶと、そのままページになります。画像は、位置情報などのメタデータを取り除いてから読み込みます（SVGはメタデータ要素を取り除いてから読み込みます）。取り除けない画像は、元のデータを保持せず読み込みません。</p>
+    <p class="hint">「開く」は今のページを置き換え、「ページを追加」は後ろにページを追加します。複数ファイルをまとめて選ぶと、そのままページになります。</p>
     <div class="filebtns">
       <label class="btn primary file-label" for="fileInput" role="button" tabindex="0">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
         PDF・画像を開く
       </label>
-      <input type="file" id="fileInput" accept="image/*,application/pdf,.pdf" multiple />
+      <input type="file" id="fileInput" accept="image/*,application/pdf,.pdf,.heic,.heif" multiple />
       <label class="btn file-label" for="addFileInput" role="button" tabindex="0">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
         ページを追加
       </label>
-      <input type="file" id="addFileInput" accept="image/*,application/pdf,.pdf" multiple />
+      <input type="file" id="addFileInput" accept="image/*,application/pdf,.pdf,.heic,.heif" multiple />
       <button class="btn" id="sampleBtn" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 5h16M4 10h10M4 15h16M4 20h7"/></svg>
         サンプルで試す
@@ -1867,10 +1916,10 @@
   </section>
   <section class="card" id="paperCard" aria-label="紙の補正">
     <h3>紙の補正</h3>
-    <p class="hint">写真で読み込んだページの、明るさのムラや影、色かぶりを取り除いて、紙全体を均一な白さに整えます。デジタル文書のように整うので、赤シートやスポイト変換が効きやすくなります。補正はページごとに保存され、書き出しにも反映されます。いつでも外せます。</p>
+    <p class="hint">写真のページの明るさのムラや影、色かぶりを取り除き、紙を均一な白さに整えます。補正はページごとに保存され、書き出しにも反映されます。いつでも外せます。</p>
     <div class="ctl">
-      <label for="paperStrengthRange">補正の強さ <span class="val-wrap"><output id="paperStrengthOut">80%</output><button class="reset-btn" type="button" data-reset-for="paperStrengthRange" title="初期値に戻す" aria-label="補正の強さを初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
-      <input type="range" id="paperStrengthRange" min="0" max="100" value="80" step="5" />
+      <label for="paperStrengthRange">補正の強さ <span class="val-wrap"><output id="paperStrengthOut">100%</output><button class="reset-btn" type="button" data-reset-for="paperStrengthRange" title="初期値に戻す" aria-label="補正の強さを初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
+      <input type="range" id="paperStrengthRange" min="0" max="100" value="100" step="5" />
     </div>
     <p class="docmeta" id="paperStatus"></p>
     <div class="export-btns">
@@ -1884,7 +1933,7 @@
   <div class="drawer-view" id="view-export" hidden>
   <section class="card" aria-label="書き出し">
     <h3>書き出し</h3>
-    <p class="hint">今ある全ページを1つのPDFにまとめて書き出したり、表示中のページだけを画像として保存したりできます。赤シート自体は書き出されません。書き出しが終わると保存用の画面が表示されますので、「保存・共有する」から端末に保存してください。</p>
+    <p class="hint">全ページを1つのPDFに書き出すか、表示中のページだけを画像で保存できます。赤シートは書き出されません。書き出し後は、表示される画面の「保存・共有する」から端末に保存してください。</p>
     <div class="ctl">
       <label for="exportTarget">焼き込む要素</label>
       <select class="export-select" id="exportTarget">
@@ -1912,7 +1961,18 @@
   <div class="drawer-view" id="view-session" hidden>
   <section class="card" aria-label="作業の保存と再開">
     <h3>作業の保存と再開</h3>
-    <p class="hint">今開いているPDF・画像そのものと、赤シート・緑マーカー・印・ペンの位置、設定を、1つのファイルにまとめて保存できます。保存したファイルを開くと、保存したときの続きから再開できます。</p>
+    <p class="hint">今開いているPDF・画像そのものと、赤シート・緑マーカー・印・ペンの位置、設定を、1つのファイルにまとめて保存できます。保存したファイルを開くと、保存したときの続きから再開できます。テーマと「その他」の設定はファイルには含まれず、このブラウザに保存されます。</p>
+    <div class="switchrow" style="margin-top:6px">
+      <span>自動保存</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="autosaveToggle" role="switch" aria-checked="true" aria-label="自動保存"></button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">オンにすると、操作が落ち着いたタイミングで、今の作業がこのブラウザの中に自動で保存されます（保存先は1つだけで、新しい内容で上書きされます）。ファイルへの保存とは別に残りますので、次に開いたときに続きから再開できます。</p>
+    <p class="docmeta" id="autosaveInfo"></p>
+    <div class="export-btns">
+      <button class="btn" type="button" id="autosaveResumeBtn">自動保存した作業を再開する</button>
+      <button class="btn danger" type="button" id="autosaveDeleteBtn">自動保存データを消す</button>
+    </div>
     <div class="export-btns">
       <button class="btn primary" type="button" id="saveSessionBtn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0 4-4m-4 4-4-4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
@@ -1938,8 +1998,8 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
         ページを追加
       </label>
-      <input type="file" id="panelAddFileInput" accept="image/*,application/pdf,.pdf" multiple />
-      <p class="pages-add-hint">PDFや画像を選ぶと、今のページの後ろに追加されます（PDFは「ファイル」で指定したページ範囲だけが追加されます。初期設定はすべてのページです）。複数の画像をまとめて選ぶこともできます。</p>
+      <input type="file" id="panelAddFileInput" accept="image/*,application/pdf,.pdf,.heic,.heif" multiple />
+      <p class="pages-add-hint">選んだPDFや画像は、今のページの後ろに追加されます。PDFは「ファイル」で指定したページ範囲だけが追加されます。</p>
     </div>
     <div class="page-list-wrap" id="pageListWrap">
       <div class="page-list" id="pageList"></div>
@@ -1956,8 +2016,22 @@
       <span class="spacer"></span>
       <button class="tgl" type="button" id="sheetToggle" role="switch" aria-checked="true" aria-label="シートを表示"></button>
     </div>
-    <p class="hint" id="modeHint" style="margin-top:10px">赤シートを重ねると、赤・オレンジ色の字が見えなくなります。濃さ200%は、シートを2枚重ねたのと同じ濃さです。</p>
-    <div class="grid">
+    <div class="ctl" style="margin-top:10px">
+      <label for="alphaRange">シートの濃さ <span class="val-wrap"><output id="alphaOut">100%</output><button class="reset-btn" type="button" data-reset-for="alphaRange" title="初期値に戻す" aria-label="シートの濃さを初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
+      <input type="range" id="alphaRange" min="0" max="200" value="100" step="5" />
+    </div>
+    <p class="hint" id="modeHint" style="margin:6px 0 0">シートの濃さを変えると文字が隠れやすくなります。</p>
+    <div class="switchrow">
+      <span>ページごとにシート位置を保存</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="sheetPerPageToggle" role="switch" aria-checked="true" aria-label="ページごとにシート位置を保存"></button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">オフにすると、すべてのページでシートの位置と大きさが共通になります。</p>
+    <button class="detail-toggle" type="button" id="sheetDetailToggle" aria-expanded="false" aria-controls="sheetDetailBody">
+      <span class="detail-tri" aria-hidden="true"></span><span>詳細設定</span>
+    </button>
+    <div class="detail-body" id="sheetDetailBody" hidden>
+      <div class="grid">
       <div class="ctl">
         <label for="widthRange">シートの横幅 <span class="val-wrap"><output id="widthOut">60%</output><button class="reset-btn" type="button" data-reset-for="widthRange" title="初期値に戻す" aria-label="シートの横幅を初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
         <input type="range" id="widthRange" min="15" max="150" value="60" />
@@ -1966,17 +2040,6 @@
         <label for="heightRange">シートの高さ <span class="val-wrap"><output id="heightOut">30%</output><button class="reset-btn" type="button" data-reset-for="heightRange" title="初期値に戻す" aria-label="シートの高さを初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
         <input type="range" id="heightRange" min="8" max="150" value="30" />
       </div>
-      <div class="ctl">
-        <label for="alphaRange">シートの濃さ <span class="val-wrap"><output id="alphaOut">100%</output><button class="reset-btn" type="button" data-reset-for="alphaRange" title="初期値に戻す" aria-label="シートの濃さを初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
-        <input type="range" id="alphaRange" min="0" max="200" value="100" step="5" />
-      </div>
-      <div class="ctl">
-        <label>大きさプリセット</label>
-        <div class="rowbtns" style="margin-top:2px">
-          <button class="btn" type="button" data-preset="full">全面</button>
-          <button class="btn" type="button" data-preset="half">半分</button>
-          <button class="btn" type="button" data-preset="small">小さめ</button>
-        </div>
       </div>
     </div>
     <div class="rowbtns">
@@ -2016,7 +2079,6 @@
       <div class="ctl">
         <label for="markHueRange">印の色 <span class="val-wrap"><output id="markHueOut" aria-hidden="true"><span class="mark-dot"></span></output><button class="reset-btn" type="button" data-reset-for="markHueRange" title="初期値に戻す" aria-label="印の色を初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
         <input type="range" class="hue-range" id="markHueRange" min="0" max="360" value="216" step="1" aria-label="印の色（色相）" />
-        <p class="hint" style="margin:4px 0 0">色相バーを動かすと、印の色が好きな色に変わります。すでにつけた印も含めて、すべての印に反映されます。</p>
       </div>
       <div class="ctl">
         <label for="greenAlphaRange">緑マーカーの不透明度 <span class="val-wrap"><output id="greenAlphaOut">84%</output><button class="reset-btn" type="button" data-reset-for="greenAlphaRange" title="初期値に戻す" aria-label="緑マーカーの不透明度を初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
@@ -2039,9 +2101,8 @@
         <div class="seg" role="group" aria-label="テーマ">
           <button type="button" data-theme-opt="light" aria-pressed="false">ライト</button>
           <button type="button" data-theme-opt="dark" aria-pressed="false">ダーク</button>
-          <button type="button" data-theme-opt="system" aria-pressed="true">システムの設定に合わせる</button>
+          <button type="button" data-theme-opt="system" aria-pressed="true">システムの設定</button>
         </div>
-        <p class="hint" style="margin:4px 0 0">メニューを開いた時の右上にある月のボタンからも、ライトとダークを切り替えられます。</p>
       </div>
     </div>
     <div class="switchrow">
@@ -2049,47 +2110,57 @@
       <span class="spacer"></span>
       <button class="tgl" type="button" id="dotBgToggle" role="switch" aria-checked="true" aria-label="背景にドットを表示"></button>
     </div>
-    <p class="hint" style="margin:6px 0 0">オンにすると、PDFや画像のまわりの背景がノートのようなドット柄になります。オフにすると単色に戻ります。</p>
-    <div class="ctl" style="margin-top:14px">
-      <label for="warmRange">紙の温かみフィルター <span class="val-wrap"><output id="warmOut">20%</output><button class="reset-btn" type="button" data-reset-for="warmRange" title="初期値に戻す" aria-label="紙の温かみフィルターを初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
-      <input type="range" id="warmRange" min="0" max="100" value="20" step="5" />
-      <p class="hint" style="margin:4px 0 0">ダークモードのときだけ、赤シートも含めた全体の上から淡いベージュのフィルターをかけて、白のまぶしさをおさえます。シートで隠れる具合は元の色のまま変わりません。強さを上げるほど全体が暗くなります。ライトモードではかかりません。0%でオフになります。</p>
-    </div>
     <div class="ctl" style="margin-top:14px">
       <label for="btnAlphaRange">ボタンの不透明度 <span class="val-wrap"><output id="btnAlphaOut">70%</output><button class="reset-btn" type="button" data-reset-for="btnAlphaRange" title="初期値に戻す" aria-label="ボタンの不透明度を初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
       <input type="range" id="btnAlphaRange" min="30" max="100" value="70" step="5" />
-      <p class="hint" style="margin:4px 0 0">浮いているボタンの背景だけが透けます。アイコンや文字は残るので、読みにくくなりにくいです。下げるほど下の紙が見えやすくなります。</p>
+      <p class="hint" style="margin:4px 0 0">ボタンの背景だけが透けて、下の紙が見えやすくなります。</p>
+    </div>
+    <div class="ctl" style="margin-top:14px">
+      <label for="warmRange">紙の温かみフィルター <span class="val-wrap"><output id="warmOut">20%</output><button class="reset-btn" type="button" data-reset-for="warmRange" title="初期値に戻す" aria-label="紙の温かみフィルターを初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
+      <input type="range" id="warmRange" min="0" max="100" value="20" step="5" />
+      <p class="hint" style="margin:4px 0 0">ダークモードのときだけ、全体の上から淡いベージュのフィルターをかけて、白のまぶしさをおさえます。強さを上げるほど全体が暗くなります。0%でオフになります。</p>
     </div>
   </section>
 
   <section class="card" aria-label="その他の設定">
     <h4 class="set-group">その他</h4>
-    <div class="switchrow">
-      <span>ページごとにシート位置を保存</span>
-      <span class="spacer"></span>
-      <button class="tgl" type="button" id="sheetPerPageToggle" role="switch" aria-checked="true" aria-label="ページごとにシート位置を保存"></button>
-    </div>
-    <p class="hint" style="margin:6px 0 0">オンにすると、ページごとにシートの位置と大きさを覚えます。オフにすると、切り替えた時に開いていたページのシートが基準になり、すべてのページで共通の位置になります。</p>
-    <div class="switchrow">
+    <div class="switchrow" style="margin-top:6px">
       <span>答え合わせボタン（目のボタン）を表示</span>
       <span class="spacer"></span>
       <button class="tgl" type="button" id="peekToggle" role="switch" aria-checked="true" aria-label="答え合わせボタン（目のボタン）を表示"></button>
     </div>
-    <p class="hint" style="margin:6px 0 0">オフにすると、左下に浮いている目のボタンが表示されなくなります。</p>
     <div class="switchrow">
       <span>ページ移動ボタンを左下に置く</span>
       <span class="spacer"></span>
       <button class="tgl" type="button" id="navSideToggle" role="switch" aria-checked="false" aria-label="ページ移動ボタンを左下に置く"></button>
     </div>
-    <p class="hint" style="margin:6px 0 0">オンにすると、ページ移動のボタン（‹ ページ数 ›）が右下から左下に移り、目のボタンはその上に移動します。オフにすると右下に戻ります。</p>
+    <p class="hint" style="margin:6px 0 0">オンにすると、目のボタンはその上に移動します。</p>
     <div class="switchrow">
       <span>左利きモード</span>
       <span class="spacer"></span>
       <button class="tgl" type="button" id="leftyToggle" role="switch" aria-checked="false" aria-label="左利きモード"></button>
     </div>
-    <p class="hint" style="margin:6px 0 0">オンにすると、ほぼすべてのボタンの配置が左右反対になり、メニューは左側から開くようになります。シートのつまみも右側に移ります。ズーム表示（右上）の位置は変わりません。</p>
+    <p class="hint" style="margin:6px 0 0">メニューは左側から開き、シートのつまみも右側に移ります。ズーム表示の位置は変わりません。</p>
+    <div class="ctl" style="margin-top:14px">
+      <label>起動時の前回の作業（自動保存）</label>
+      <div class="seg" role="group" aria-label="起動時の前回の作業">
+        <button type="button" data-startup-opt="confirm" aria-pressed="true">確認してから開く</button>
+        <button type="button" data-startup-opt="auto" aria-pressed="false">自動で開く</button>
+      </div>
+      <p class="hint" style="margin:4px 0 0">「確認してから開く」では、起動時の画面で「前回の作業を再開する」を押したときだけ自動保存した作業が開きます。「自動で開く」では、起動直後にそのまま再開します。</p>
+    </div>
     <div class="rowbtns">
       <button class="btn" type="button" id="resetSettingsBtn">すべての設定をデフォルトに戻す</button>
+    </div>
+  </section>
+
+  <section class="card" aria-label="設定プリセット">
+    <h4 class="set-group">設定プリセット</h4>
+    <p class="hint" style="margin:6px 0 0">今の作業系の設定（シート・印・マーカー・ペン・表示などと、テーマの選び方）を、このブラウザにプリセットとして保存できます。まっさらな状態で開いたときは、プリセットの値が初期値として適用されます。作業を再開したときは、プリセットではなく作業側の設定が読み込まれます。各スライダーのリセットボタンは、プリセットではなく最初の初期値に戻ります。</p>
+    <p class="docmeta" id="presetInfo"></p>
+    <div class="rowbtns">
+      <button class="btn" type="button" id="presetSaveBtn">現在の設定をプリセットとして保存</button>
+      <button class="btn danger" type="button" id="presetDeleteBtn">プリセットを消す</button>
     </div>
   </section>
 
@@ -2104,7 +2175,7 @@
     </div>
     <div class="help-group">
       <h4 class="help-title">作業の保存と再開</h4>
-      <p class="help-desc">メニューの「作業の保存と再開」（「書き出し」の下）で「作業をファイルに保存」を押すと、今開いているPDF・画像そのものと、赤シート・緑マーカー・印・ペンの位置、開いていたページや設定を、1つのファイルにまとめて保存できます。保存が終わると保存用の画面が表示されますので、「保存・共有する」から端末に保存してください。続きから始めたいときは「保存したファイルを開く」からそのファイルを選ぶと、保存したときの状態に戻ります。保存したファイルを開くと今の作業は置き換わりますので、今の作業を残したいときは先に保存してください。</p>
+      <p class="help-desc">メニューの「作業の保存と再開」（「書き出し」の下）で「作業をファイルに保存」を押すと、今開いているPDF・画像そのものと、赤シート・緑マーカー・印・ペンの位置、開いていたページや設定を、1つのファイルにまとめて保存できます。設定の「テーマ」と「その他」の項目、印の色、PDFの読み込みページ範囲、書き出しの対象、起動時の挙動と自動保存のオン・オフはファイルには保存されず、このブラウザに保存されるため、別の端末でファイルを開いてもそれらはその端末の設定のままになります。保存が終わると保存用の画面が表示されますので、「保存・共有する」から端末に保存してください。続きから始めたいときは「保存したファイルを開く」からそのファイルを選ぶと、保存したときの状態に戻ります。保存したファイルを開くと今の作業は置き換わりますので、今の作業を残したいときは先に保存してください。また、「自動保存」をオンにしておくと、作業内容がこのブラウザの中に自動で保存され、次に開いたときに起動時の画面やこの画面から続きを再開できます。設定の「設定プリセット」では、今の設定をまっさらな状態で開いたときの初期値として保存できます。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">書き出し（PDF・画像）</h4>
@@ -2156,7 +2227,7 @@
     </div>
     <div class="help-group">
       <h4 class="help-title">紙の補正（写真のページ）</h4>
-      <p class="help-desc">現実の紙を写真で読み込んだページは、光のムラや影のせいで紙の色が場所ごとに違って見え、赤シートで隠れにくくなることがあります。「ファイル」の「紙の補正」で「このページに補正をかける」を押すと、そのページの紙の明るさのムラや影、色かぶりを取り除いて、紙全体を均一な白さに整えます。「補正の強さ」スライダーで効き具合を調整でき、補正をかけたページではスライダーを動かすとその場でかけ直されます。「すべてのページにかける」を押すと全ページにまとめてかけられます。補正はページごとに保存され、書き出し（PDF・画像）にも反映されます。「このページの補正を外す」を押すと、そのページは元の写真の色に戻ります。スポイト変換をしているページでは、補正の上に変換が重なります。</p>
+      <p class="help-desc">写真で読み込んだページは、光のムラや影で紙の色が場所ごとに違い、赤シートで隠れにくくなることがあります。「ファイル」の「紙の補正」で「このページに補正をかける」を押すと、明るさのムラや影、色かぶりを取り除いて均一な白さに整えます。「補正の強さ」スライダーで効き具合を調整でき、補正済みのページでは動かすとその場でかけ直されます。「すべてのページにかける」で全ページにまとめてかけられます。補正はページごとに保存され、書き出しにも反映されます。「このページの補正を外す」で元の写真の色に戻ります。スポイト変換をしているページでは、補正の上に変換が重なります。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">元に戻す・やり直し（左上の矢印ボタン）</h4>
@@ -2940,6 +3011,7 @@
   function drawSampleCanvas(){
     var W = 1240, H = 1560;
     docCanvas.width = W; docCanvas.height = H;
+    pdfShownPage = null; // this paint overwrites any PDF bitmap the canvas held
     docCanvas.style.display = 'block';
     docImg.style.display = 'none';
     var p = currentPage();
@@ -2978,7 +3050,7 @@
        the moment the user grabs the sheet (see selectSheet /
        selectStripSheet), and cloneSheets / the undo snapshots
        carry it through copies. */
-    return { id: nextId++, x: 20, y: 35, w: 60, h: 30, c: 'red', def: true };
+    return { id: nextId++, x: 20, y: 35, w: sheetDefaultW, h: sheetDefaultH, c: 'red', def: true };
   }
   function makeSamplePage(variant){
     var sh = makeDefaultSheet();
@@ -3075,6 +3147,23 @@
         renderPdfPageFor(p);
       }
     }
+    /* Working bitmaps follow the view (single view only —
+       the strip windows its own in updateStripWindow): every
+       other page drops its conversion / correction canvases
+       and its cached original, and this page's are rebuilt
+       from their settings if they were dropped while it was
+       away (see releaseProcessedCanvases /
+       ensureProcessedCanvas in the paper correction section).
+       The page the conversion panel is adjusting keeps its
+       bitmaps even when it is not the one on screen. */
+    if(!isStripMode()){
+      var keepPanelPage = (typeof convPanelPage !== 'undefined') ? convPanelPage : null;
+      for(var rpi = 0; rpi < pages.length; rpi++){
+        var rpp = pages[rpi];
+        if(rpp !== p && rpp !== keepPanelPage) releaseProcessedCanvases(rpp);
+      }
+      ensureProcessedCanvas(p);
+    }
   }
 
   /* ---------- sheets ---------- */
@@ -3117,6 +3206,14 @@
      the whole sheet darkens, and dark green marker or heavy black
      type showing through the first film gets buried too. */
   var density = 100;
+  /* Default size for a freshly created sheet, in %. Starts at
+     the long-standing 60% × 30%; a settings preset (or a
+     resumed work's sheet size) can replace it, so pages opened
+     afterwards start with that size instead — see the preset /
+     autosave section. The per-slider reset buttons do NOT
+     read this: they return to the HTML's factory values. */
+  var sheetDefaultW = 60;
+  var sheetDefaultH = 30;
   var pinchActive = false; // true while a 2-finger pinch owns the gesture; sheet drags must stand down
   function filmColor(){
     var base = Math.min(density, 100);
@@ -3778,6 +3875,9 @@
   function setThemeMode(m){
     themeMode = m;
     applyTheme();
+    /* the theme choice is a browser-saved preference (テーマ /
+       その他 group — see the browser-preferences section) */
+    saveBrowserPrefs();
   }
   themeBtn.addEventListener('click', function(){
     setThemeMode(effectiveTheme() === 'dark' ? 'light' : 'dark');
@@ -3953,8 +4053,9 @@
      All of a page's strokes live on one canvas (penCanvas,
      created with the document elements). Its bitmap resolution
      follows the document's own: the doc canvas's pixel size for
-     sample / PDF pages (1240 wide for the sample, 1600 for PDF
-     renders), the image's natural size for image pages. CSS
+     sample / PDF pages (1240 wide for the sample, a width band
+     matched to the on-screen size for PDF renders), the image's
+     natural size for image pages. CSS
      stretches the canvas with the stage, so no redraw is needed
      on pan or zoom — only when the page or its strokes change. */
   function syncPenCanvasSize(){
@@ -4244,9 +4345,10 @@
      single-page stage, the strip, and exports, which re-apply
      the conversion to the export-resolution bitmap), and the
      session file stores only pg.conv, re-rendering the bitmap
-     on restore. The pixel work happens once per conversion —
-     never per frame — so page count does not make it heavier
-     in use. */
+     on restore. The bitmap itself is a capped working copy,
+     rebuilt small while its sliders are dragged and dropped
+     while its page is out of view — see the working-bitmaps
+     note at pageOrigCanvas below. */
   var convPanel = document.getElementById('convPanel');
   var convTolRange = document.getElementById('convTolRange');
   var convTolOut = document.getElementById('convTolOut');
@@ -4290,16 +4392,57 @@
     if(h < 0) h += 360;
     return [h, s, l];
   }
-  /* The page's original (unconverted) bitmap at display /
-     export resolution, rendered once and cached on the page:
+  /* ----- working bitmaps: capped, previewable, releasable -----
+     The conversion and the paper correction work on cached
+     bitmaps (pg._origCanvas as the base, pg.paperCanvas,
+     pg.convCanvas). Those are WORKING copies — what they feed
+     is the screen, never a file — so they are capped at
+     WORK_MAX_W wide: a full-resolution phone photo no longer
+     means full-resolution pixel work and three full-size
+     canvases per processed page. Exports are unaffected: they
+     re-render at export resolution through renderPageForExport
+     and re-apply the settings there (see renderExportCanvas).
+     While the paper correction's slider is being dragged
+     its rebuilds run at PREVIEW_MAX_W instead and the
+     full-size rebuild lands when the slider is released
+     (the 'change' event); the conversion's sliders always
+     rebuild at full working size, so fine detail can be
+     judged mid-drag. Every rebuild is serialized per page
+     behind a latest-wins token (see queueProcRebuild), so
+     a preview build can never be the state a page is left
+     in. A page nobody is looking at drops its working
+     bitmaps entirely —
+     the settings (pg.conv / pg.paper) stay on the page and the
+     bitmap is rebuilt from them when the page comes back into
+     view (see releaseProcessedCanvases / ensureProcessedCanvas
+     in the paper correction section). */
+  var WORK_MAX_W = 1200;
+  var PREVIEW_MAX_W = 480;
+  /* `src` itself when it already fits, else a white-backed
+     copy scaled down to maxW wide (the white matches the
+     backing the image renders get, so transparent margins
+     stay paper-coloured) */
+  function downscaleCanvas(src, maxW){
+    if(!src || src.width <= maxW) return src;
+    var c = document.createElement('canvas');
+    c.width = maxW;
+    c.height = Math.max(1, Math.round(src.height * maxW / src.width));
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(src, 0, 0, c.width, c.height);
+    return c;
+  }
+  /* The page's original (unconverted) bitmap at working
+     resolution, rendered once and cached on the page:
      the sample re-paints, an image draws from its URL, a PDF
      page renders through pdf.js — renderPageForExport already
-     does exactly this per kind. */
+     does exactly this per kind, and the result is capped to
+     the working width on its way into the cache. */
   function pageOrigCanvas(pg){
     if(pg._origCanvas) return Promise.resolve(pg._origCanvas);
     return renderPageForExport(pg).then(function(c){
-      pg._origCanvas = c;
-      return c;
+      pg._origCanvas = downscaleCanvas(c, WORK_MAX_W);
+      return pg._origCanvas;
     });
   }
   /* The colour at a page-% point, averaged over a small patch
@@ -4883,21 +5026,61 @@
     if(pg.regions && pg.regions.length) c.regions = pg.regions;
     return c;
   }
+  /* ----- serialized processing rebuilds -----
+     Every rebuild of a page's processed bitmaps (the paper
+     correction and the colour conversion alike, preview
+     builds included) goes through queueProcRebuild: the
+     builds of one page run one at a time, in request order,
+     and each carries the page's current build token. A build
+     that a newer request has superseded — while it waited
+     its turn, or while its own pixel work was in flight —
+     throws its result away instead of landing it, so the
+     LAST build requested is always the one the page ends up
+     showing. This is what keeps a slider drag's reduced
+     preview from ever surviving as the final state: the
+     full build requested on release (or by a reset) runs
+     after every preview queued before it, and any of them
+     still in flight is discarded when it lands. */
+  function queueProcRebuild(pg, build){
+    pg._procToken = (pg._procToken || 0) + 1;
+    var token = pg._procToken;
+    var run = function(){
+      if(token !== pg._procToken) return null; // superseded while queued
+      return build(token);
+    };
+    var p = (pg._procChain || Promise.resolve()).then(run, run);
+    pg._procChain = p.then(function(){}, function(){});
+    return p;
+  }
   /* (Re)build pg.convCanvas from the page's BASE bitmap and
      the page's current conv settings; with no conv, clears
      it. The base is the paper-corrected bitmap when the page
      carries a paper correction (see pageBaseCanvas in the
      paper correction section), the original otherwise — so a
      conversion always sits on top of the correction, and
-     toggling the correction re-runs the conversion over it. */
-  function rebuildConv(pg){
+     toggling the correction re-runs the conversion over it.
+     With maxW the build runs on a downscaled copy of the base:
+     the preview form, used only under the paper correction's
+     slider (the conversion's own sliders rebuild at full
+     working size — see their handlers). The token is the
+     page's build token (see queueProcRebuild): a superseded
+     build discards its canvas instead of landing it. This is
+     the raw build — callers go through rebuildConv, or pass
+     their own token down from rebuildPaper. */
+  function buildConvCanvas(pg, maxW, token){
     if(!pg.conv){ pg.convCanvas = null; return Promise.resolve(); }
     return pageBaseCanvas(pg).then(function(orig){
+      var src = maxW ? downscaleCanvas(orig, maxW) : orig;
       var c = document.createElement('canvas');
-      c.width = orig.width; c.height = orig.height;
-      c.getContext('2d').drawImage(orig, 0, 0);
+      c.width = src.width; c.height = src.height;
+      c.getContext('2d').drawImage(src, 0, 0);
       convertCanvasPixels(c, effectiveConv(pg));
-      pg.convCanvas = c;
+      if(!token || token === pg._procToken) pg.convCanvas = c;
+    });
+  }
+  function rebuildConv(pg, maxW){
+    return queueProcRebuild(pg, function(token){
+      return buildConvCanvas(pg, maxW, token);
     });
   }
   /* Show a page's processed bitmap (the conversion's, or the
@@ -4908,6 +5091,7 @@
   function showConvOnDocCanvas(pg){
     var disp = displayCanvasOf(pg);
     if(!disp) return;
+    pdfShownPage = null; // the processed bitmap replaces any PDF render on the canvas
     docCanvas.width = disp.width;
     docCanvas.height = disp.height;
     docCanvas.getContext('2d').drawImage(disp, 0, 0);
@@ -4934,9 +5118,10 @@
       docImg.style.display = 'block';
     } else if(pg.kind === 'pdf'){
       if(pg._origCanvas){
-        /* the cached original is the same 1600px-wide render
-           renderPdfPageFor would produce: draw it straight
+        /* the cached original is the conversion's own
+           working-resolution render: draw it straight
            back instead of re-rendering (and recentring) */
+        pdfShownPage = null;
         docCanvas.width = pg._origCanvas.width;
         docCanvas.height = pg._origCanvas.height;
         docCanvas.getContext('2d').drawImage(pg._origCanvas, 0, 0);
@@ -5554,8 +5739,16 @@
     toast('緑マーカーをつけたい色の字をタップしてください。');
   });
   /* sliding the tolerance re-runs the conversion from the
-     original bitmap, throttled to one rebuild per frame;
-     before a pick it simply sets the next pick's tolerance */
+     original bitmap; before a pick it simply sets the next
+     pick's tolerance. The rebuilds run at FULL working size
+     even while the slider is dragging (throttled to one per
+     frame): there is deliberately no reduced preview for the
+     conversion, because judging a conversion is exactly
+     judging fine detail — glyph edges, faint strokes — that
+     a preview bitmap blurs away. The rebuilds are serialized
+     per page (see queueProcRebuild), so even a fast drag
+     ends on the newest build; the 'change' event on release
+     simply queues one more of the same. */
   var convRebuildQueued = false;
   function queueConvRebuild(pg){
     if(convRebuildQueued) return;
@@ -5574,6 +5767,11 @@
     pg.conv.tol = convTolLast;
     queueConvRebuild(pg);
   });
+  convTolRange.addEventListener('change', function(){
+    var pg = convPanelPage;
+    if(!pg || !pg.conv) return;
+    queueConvRebuild(pg); // released: one more full-size rebuild
+  });
   /* the edge width slider drives the same live rebuild;
      before a pick it sets the width the next pick will
      use, exactly like the tolerance above */
@@ -5584,6 +5782,11 @@
     if(!pg || !pg.conv) return;
     pg.conv.edge = convEdgeLast;
     queueConvRebuild(pg);
+  });
+  convEdgeRange.addEventListener('change', function(){
+    var pg = convPanelPage;
+    if(!pg || !pg.conv) return;
+    queueConvRebuild(pg); // released: one more full-size rebuild
   });
   document.getElementById('convRevertBtn').addEventListener('click', function(){
     var pg = convPanelPage;
@@ -6016,8 +6219,10 @@
      displayCanvasOf) — exports re-apply the correction to the
      export-resolution bitmap before any conversion (see
      renderExportCanvas), and the session file stores only
-     pg.paper, re-rendering the bitmap on restore. The pixel
-     work happens once per correction, never per frame. */
+     pg.paper, re-rendering the bitmap on restore. The bitmap
+     is a capped working copy, rebuilt small while its slider
+     is dragged and dropped while its page is out of view —
+     see the working-bitmaps note at pageOrigCanvas. */
   /* The bitmap a page's renderers should show: the colour
      conversion's when the page has one (it already includes
      the correction underneath — see rebuildConv), the paper
@@ -6159,14 +6364,28 @@
     ctx.putImageData(img, 0, 0);
   }
   /* (Re)build pg.paperCanvas from the page's original bitmap
-     and its current paper settings. */
-  function buildPaperCanvas(pg){
+     and its current paper settings. With maxW the build runs
+     on a downscaled copy of the original: the slider-drag
+     preview form — pg._paperPreview marks the result, so
+     pageBaseCanvas never mistakes it for the full base a
+     conversion must be rebuilt from. The token is the page's
+     build token (see queueProcRebuild): a build a newer
+     request has superseded discards its canvas instead of
+     landing it, so a preview can never overwrite the full
+     build that replaced it. Callers without a token (the
+     on-demand base build in pageBaseCanvas) pass none and
+     always land. */
+  function buildPaperCanvas(pg, maxW, token){
     return pageOrigCanvas(pg).then(function(orig){
+      var src = maxW ? downscaleCanvas(orig, maxW) : orig;
       var c = document.createElement('canvas');
-      c.width = orig.width; c.height = orig.height;
-      c.getContext('2d').drawImage(orig, 0, 0);
+      c.width = src.width; c.height = src.height;
+      c.getContext('2d').drawImage(src, 0, 0);
       flattenCanvasPixels(c, pg.paper ? pg.paper.strength : 0);
-      pg.paperCanvas = c;
+      if(!token || token === pg._procToken){
+        pg.paperCanvas = c;
+        pg._paperPreview = !!maxW;
+      }
       return c;
     });
   }
@@ -6178,22 +6397,66 @@
      user sees it. */
   function pageBaseCanvas(pg){
     if(!pg.paper) return pageOrigCanvas(pg);
-    if(pg.paperCanvas) return Promise.resolve(pg.paperCanvas);
+    if(pg.paperCanvas && !pg._paperPreview) return Promise.resolve(pg.paperCanvas);
     return buildPaperCanvas(pg);
   }
   /* Re-run a page's whole processing stack after its paper
      correction changed: rebuild the corrected bitmap (or drop
      it, when the correction was removed), then rebuild the
      colour conversion on top of the new base when the page
-     has one. Display refresh is the caller's job. */
-  function rebuildPaper(pg){
-    if(!pg.paper){
-      pg.paperCanvas = null;
-      return pg.conv ? rebuildConv(pg) : Promise.resolve();
-    }
-    return buildPaperCanvas(pg).then(function(){
-      if(pg.conv) return rebuildConv(pg);
+     has one. Display refresh is the caller's job. The whole
+     stack runs as ONE serialized build (see
+     queueProcRebuild), so a preview rebuild and the full
+     rebuild that follows it can never interleave. */
+  function rebuildPaper(pg, maxW){
+    return queueProcRebuild(pg, function(token){
+      if(!pg.paper){
+        pg.paperCanvas = null;
+        pg._paperPreview = false;
+        return buildConvCanvas(pg, maxW, token);
+      }
+      return buildPaperCanvas(pg, maxW, token).then(function(){
+        if(pg.conv) return buildConvCanvas(pg, maxW, token);
+      });
     });
+  }
+  /* ----- releasing / regenerating working bitmaps -----
+     A page nobody is looking at does not need to hold its
+     processed bitmaps: releaseProcessedCanvases drops them
+     (the original cache goes too — it exists only to feed
+     the processing) while the SETTINGS stay on the page
+     (pg.conv / pg.paper, the same fields the session file
+     stores), and ensureProcessedCanvas rebuilds the bitmap
+     from those settings when the page comes back into view
+     and refreshes its surface. The callers are the view
+     funnels: renderCurrentPage (single view keeps only the
+     current page's) and updateStripWindow (the strip keeps
+     the pages inside its render window). */
+  function releaseProcessedCanvases(pg){
+    if(!pg || pg._procBuilding) return;
+    /* any build still queued or in flight for this page is
+       stale the moment its bitmaps are dropped: bumping the
+       build token makes it discard its result on landing
+       instead of resurrecting a bitmap nobody asked for */
+    pg._procToken = (pg._procToken || 0) + 1;
+    pg.convCanvas = null;
+    pg.paperCanvas = null;
+    pg._paperPreview = false;
+    pg._origCanvas = null;
+  }
+  function processedCanvasMissing(pg){
+    if(pg.conv) return !pg.convCanvas;
+    if(pg.paper) return !pg.paperCanvas;
+    return false;
+  }
+  function ensureProcessedCanvas(pg){
+    if(!pg || (!pg.conv && !pg.paper) || !processedCanvasMissing(pg)) return;
+    if(pg._procBuilding) return;
+    pg._procBuilding = rebuildPaper(pg).then(function(){
+      pg._procBuilding = null;
+      if(isStripMode()) refreshStripConvPage(pg);
+      else if(pg === currentPage()) refreshConvDisplay(pg);
+    }, function(){ pg._procBuilding = null; });
   }
   /* ----- the 紙の補正 card （ファイル view) -----
      The card acts on the page currently on screen (in strip
@@ -6201,9 +6464,10 @@
      follows the view there, as everywhere else). Its strength
      slider sets the strength the next application uses; on a
      page that already carries a correction the slider shows
-     that page's strength and re-runs its correction live,
-     throttled to one rebuild per frame like the conversion's
-     tolerance slider. syncPaperPanel keeps the status line
+     that page's strength and re-runs its correction live —
+     on a reduced preview bitmap while dragging, at full
+     working size on release.
+     syncPaperPanel keeps the status line
      and the remove button in step with the viewed page; it
      runs from updateDocHeader (every page change) and from
      setDrawer (every drawer opening). */
@@ -6213,7 +6477,7 @@
   var paperApplyBtn = document.getElementById('paperApplyBtn');
   var paperApplyAllBtn = document.getElementById('paperApplyAllBtn');
   var paperRemoveBtn = document.getElementById('paperRemoveBtn');
-  var paperStrengthLast = 80; // strength reused for the next application
+  var paperStrengthLast = 100; // strength reused for the next application
   function syncPaperPanel(){
     if(!paperStatus) return;
     var pg = currentPage();
@@ -6228,7 +6492,16 @@
     }
     paperRemoveBtn.disabled = !pg.paper;
   }
-  var paperRebuildQueued = false;
+  /* while the strength slider is DRAGGING, the correction
+     re-runs on a reduced preview bitmap (throttled to one
+     rebuild per frame); the full working-size rebuild lands
+     on release ('change'). The rebuilds are serialized per
+     page behind a latest-wins token (see queueProcRebuild),
+     so the full build always has the last word: a preview
+     queued just before the release, or still in flight when
+     it lands, can no longer overwrite the full build and
+     leave the page stuck at preview quality. */
+  var paperPreviewQueued = false;
   paperStrengthRange.addEventListener('input', function(){
     var v = parseFloat(this.value);
     paperStrengthOut.textContent = this.value + '%';
@@ -6236,13 +6509,19 @@
     var pg = currentPage();
     if(!pg || !pg.paper) return;
     pg.paper.strength = v;
-    if(paperRebuildQueued) return;
-    paperRebuildQueued = true;
+    if(paperPreviewQueued) return;
+    paperPreviewQueued = true;
     requestAnimationFrame(function(){
-      paperRebuildQueued = false;
+      paperPreviewQueued = false;
       if(!pg.paper) return;
-      rebuildPaper(pg).then(function(){ refreshConvDisplay(pg); });
+      rebuildPaper(pg, PREVIEW_MAX_W).then(function(){ refreshConvDisplay(pg); });
     });
+  });
+  paperStrengthRange.addEventListener('change', function(){
+    var pg = currentPage();
+    if(!pg || !pg.paper) return;
+    pg.paper.strength = parseFloat(this.value);
+    rebuildPaper(pg).then(function(){ refreshConvDisplay(pg); });
   });
   function setPaperBusy(busy){
     paperApplyBtn.disabled = busy;
@@ -6353,6 +6632,10 @@
   document.getElementById('markHueRange').addEventListener('input', function(){
     markHue = parseFloat(this.value);
     applyMarkColor();
+    /* the mark colour is a browser-side display setting (it
+       recolours every mark at once), so it persists here and
+       never enters a work file */
+    saveBrowserPrefs();
   });
   document.getElementById('greenAlphaRange').addEventListener('input', function(){
     greenOpacity = parseFloat(this.value);
@@ -6443,11 +6726,13 @@
     btnOpacity = parseFloat(this.value);
     document.getElementById('btnAlphaOut').textContent = this.value + '%';
     applyBtnOpacity();
+    saveBrowserPrefs();
   });
   document.getElementById('warmRange').addEventListener('input', function(){
     warmStrength = parseFloat(this.value);
     document.getElementById('warmOut').textContent = this.value + '%';
     applyWarmth();
+    saveBrowserPrefs();
   });
 
   /* ---------- green marker drawing ----------
@@ -6830,19 +7115,6 @@
     document.getElementById('alphaOut').textContent = this.value + '%';
     renderSheets();
   });
-  document.querySelectorAll('[data-preset]').forEach(function(b){
-    b.addEventListener('click', function(){
-      /* with no sheet selected the preset CREATES one — adding a
-         sheet stays undoable, so that branch records history.
-         Resizing / repositioning an existing sheet does not. */
-      var s = getSelected(); if(!s){ addSheetInViewCenter(92, 40); return; }
-      var p = b.dataset.preset;
-      if(p === 'full'){ s.x = 0; s.y = 0; s.w = 100; s.h = 100; }
-      if(p === 'half'){ s.w = 92; s.h = 46; s.x = Math.min(s.x, 8); s.y = Math.min(s.y, 54); }
-      if(p === 'small'){ s.w = 46; s.h = 20; s.x = Math.min(s.x, 54); s.y = Math.min(s.y, 80); }
-      renderSheets(); syncSizeControls();
-    });
-  });
   document.getElementById('addSheet').addEventListener('click', function(){
     /* the new sheet appears in the middle of the screen the
        user is looking at right now (see addSheetInViewCenter,
@@ -6918,6 +7190,23 @@
     setSheetPerPage(!(sheetPerPageToggle.getAttribute('aria-checked') === 'true'));
   });
 
+  /* ---------- sheet 詳細設定 disclosure ----------
+     The シートの横幅 / 高さ sliders sit behind this toggle in
+     the シート card (they moved here from the always-visible
+     grid: setting the size by % is rare next to dragging the
+     sheet itself, so the card stays short until the triangle
+     is tapped). Closed by default. Purely presentational —
+     the sliders keep their values and wiring either way, and
+     syncSizeControls still updates them while the section is
+     shut. */
+  var sheetDetailToggle = document.getElementById('sheetDetailToggle');
+  var sheetDetailBody = document.getElementById('sheetDetailBody');
+  sheetDetailToggle.addEventListener('click', function(){
+    var open = sheetDetailToggle.getAttribute('aria-expanded') === 'true';
+    sheetDetailToggle.setAttribute('aria-expanded', String(!open));
+    sheetDetailBody.hidden = open;
+  });
+
   var toggle = document.getElementById('sheetToggle');
   toggle.addEventListener('click', function(){
     var on = toggle.getAttribute('aria-checked') === 'true';
@@ -6935,6 +7224,7 @@
     var on = dotToggle.getAttribute('aria-checked') === 'true';
     dotToggle.setAttribute('aria-checked', String(!on));
     document.body.classList.toggle('no-dots', on);
+    saveBrowserPrefs();
   });
 
   /* ---------- peek (eye) button visibility toggle ----------
@@ -6949,6 +7239,7 @@
     var on = peekToggle.getAttribute('aria-checked') === 'true';
     peekToggle.setAttribute('aria-checked', String(!on));
     document.body.classList.toggle('hide-peek', on);
+    saveBrowserPrefs();
   });
 
   /* ---------- page nav position toggle ----------
@@ -6964,6 +7255,7 @@
     var on = navSideToggle.getAttribute('aria-checked') === 'true';
     navSideToggle.setAttribute('aria-checked', String(!on));
     document.body.classList.toggle('nav-left', !on);
+    saveBrowserPrefs();
   });
 
   /* ---------- left-handed mode toggle ----------
@@ -6985,6 +7277,9 @@
     document.body.classList.toggle('lefty', on);
     renderSheets();
     refreshStripSheetsOnly();
+    /* left-handed mode is a browser-saved preference (その他
+       group — see the browser-preferences section) */
+    saveBrowserPrefs();
   }
   leftyToggle.addEventListener('click', function(){
     setLefty(!(leftyToggle.getAttribute('aria-checked') === 'true'));
@@ -7158,6 +7453,7 @@
     if(s){
       s.w = 60; s.h = 30; s.c = 'red';
     }
+    sheetDefaultW = 60; sheetDefaultH = 30;
     toggle.setAttribute('aria-checked', 'true');
     document.body.classList.remove('sheets-off');
     density = 100;
@@ -7207,6 +7503,125 @@
   document.getElementById('resetSettingsBtn').addEventListener('click', function(){
     askYesNo('すべての設定をデフォルトに戻しますか？', doResetSettings);
   });
+
+  /* ---------- browser-saved preferences （テーマ / その他） ----------
+     The テーマ card's settings (theme mode, dotted backdrop,
+     button opacity, warm filter) and the その他 card's settings
+     (peek-button visibility, page-nav side, left-handed mode)
+     are this device's preferences, not part of the work: they
+     are NOT written into 作業ファイル， and opening a saved
+     file never changes them. Instead they persist in this
+     browser's local storage and are re-applied on every
+     visit, so the app opens the way the reader left it on
+     this device — the same file can be resumed on another
+     device without dragging this one's theme or handedness
+     along. saveBrowserPrefs is called from each control's
+     own handler, and from setThemeMode / setLefty, which the
+     reset-all button also funnels through (its direct writes
+     to the dots / peek / nav toggles and the two テーマ
+     sliders all land before those two calls, so a reset is
+     persisted whole). applyBrowserPrefs runs once at startup
+     (see init). Storage can be unavailable or throw (private
+     mode, sandboxed frames): both directions are guarded and
+     simply degrade to the in-session behaviour the app
+     always had. */
+  var PREFS_KEY = 'redsheet-prefs-v1';
+  /* True while applyBrowserPrefs is writing stored values back
+     into the controls: the writes funnel through handlers (and
+     setThemeMode) that would otherwise save half-applied state
+     over the stored record before the rest of it is applied.
+     Declared with the other browser-side state in the preset /
+     autosave section below; the var hoists, so the guard simply
+     reads falsy until that section runs. */
+  function saveBrowserPrefs(){
+    if(typeof applyingPrefs !== 'undefined' && applyingPrefs) return;
+    try{
+      localStorage.setItem(PREFS_KEY, JSON.stringify({
+        themeMode: themeMode,
+        dotsVisible: dotToggle.getAttribute('aria-checked') === 'true',
+        btnOpacity: btnOpacity,
+        warmStrength: warmStrength,
+        peekVisible: peekToggle.getAttribute('aria-checked') === 'true',
+        navLeft: navSideToggle.getAttribute('aria-checked') === 'true',
+        lefty: leftyMode,
+        /* the items below are browser-side too, by the same
+           rule: the mark colour is one display setting shared
+           by every mark, the PDF page range is only the next
+           load's starting value, the export target is the last
+           choice made, and the autosave switch / startup
+           behaviour describe this browser, not the work — so
+           none of them rides along in a 作業ファイル (manual
+           or autosaved). Older work files that still carry
+           them have those fields ignored on restore. */
+        markHue: markHue,
+        pdfRangeAll: (typeof pdfRangeAll !== 'undefined' ? pdfRangeAll : true),
+        pdfFrom: (typeof pdfFromInput !== 'undefined' && pdfFromInput) ? pdfFromInput.value : '1',
+        pdfTo: (typeof pdfToInput !== 'undefined' && pdfToInput) ? pdfToInput.value : '',
+        exportTarget: (document.getElementById('exportTarget') || {}).value || 'all',
+        autosaveEnabled: (typeof autosaveEnabled !== 'undefined' ? autosaveEnabled : true),
+        startupBehavior: (typeof startupBehavior !== 'undefined' ? startupBehavior : 'confirm')
+      }));
+    }catch(e){}
+  }
+  function applyBrowserPrefs(){
+    var p = null;
+    try{ p = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null'); }catch(e){}
+    if(!p || typeof p !== 'object') return;
+    applyingPrefs = true;
+    if(p.themeMode === 'light' || p.themeMode === 'dark' || p.themeMode === 'system') setThemeMode(p.themeMode);
+    if(typeof p.btnOpacity === 'number'){
+      btnOpacity = Math.max(30, Math.min(100, p.btnOpacity));
+      document.getElementById('btnAlphaRange').value = btnOpacity;
+      document.getElementById('btnAlphaOut').textContent = Math.round(btnOpacity) + '%';
+      applyBtnOpacity();
+    }
+    if(typeof p.warmStrength === 'number'){
+      warmStrength = Math.max(0, Math.min(100, p.warmStrength));
+      document.getElementById('warmRange').value = warmStrength;
+      document.getElementById('warmOut').textContent = Math.round(warmStrength) + '%';
+      applyWarmth();
+    }
+    var dotsOn = p.dotsVisible !== false;
+    dotToggle.setAttribute('aria-checked', String(dotsOn));
+    document.body.classList.toggle('no-dots', !dotsOn);
+    var peekOn = p.peekVisible !== false;
+    peekToggle.setAttribute('aria-checked', String(peekOn));
+    document.body.classList.toggle('hide-peek', !peekOn);
+    var navLeftNow = p.navLeft === true;
+    navSideToggle.setAttribute('aria-checked', String(navLeftNow));
+    document.body.classList.toggle('nav-left', navLeftNow);
+    setLefty(p.lefty === true);
+    /* browser-side items that used to ride in work files (see
+       saveBrowserPrefs): restored here, from this browser's
+       own record only */
+    if(typeof p.markHue === 'number'){
+      markHue = Math.max(0, Math.min(360, p.markHue));
+      document.getElementById('markHueRange').value = markHue;
+      applyMarkColor();
+    }
+    if(typeof p.pdfRangeAll === 'boolean' || typeof p.pdfFrom === 'string' || typeof p.pdfFrom === 'number' || typeof p.pdfTo === 'string' || typeof p.pdfTo === 'number'){
+      pdfRangeAll = p.pdfRangeAll !== false;
+      if(typeof p.pdfFrom === 'string' || typeof p.pdfFrom === 'number') pdfFromInput.value = p.pdfFrom;
+      if(typeof p.pdfTo === 'string' || typeof p.pdfTo === 'number') pdfToInput.value = p.pdfTo;
+      syncPdfRangeUI();
+      if(typeof syncStartRangeUI === 'function') syncStartRangeUI();
+    }
+    if(typeof p.exportTarget === 'string'){
+      var etPref = document.getElementById('exportTarget');
+      for(var ei = 0; ei < etPref.options.length; ei++){
+        if(etPref.options[ei].value === p.exportTarget){ etPref.value = p.exportTarget; break; }
+      }
+    }
+    if(typeof p.autosaveEnabled === 'boolean') autosaveEnabled = p.autosaveEnabled;
+    if(p.startupBehavior === 'auto' || p.startupBehavior === 'confirm') startupBehavior = p.startupBehavior;
+    /* the two テーマ sliders may have moved without an input
+       event: refresh their per-slider reset buttons too */
+    syncResetBtns();
+    applyingPrefs = false;
+    /* persist the normalised state once, now that every field
+       has landed (the writes above were guarded) */
+    saveBrowserPrefs();
+  }
 
   var peek = document.getElementById('peekBtn');
   function peekOn(e){ e.preventDefault(); document.body.classList.add('peek'); }
@@ -7365,6 +7780,10 @@
     if(isStripMode()) layoutStrip();
     else stage.style.width = zoom + '%';
     document.getElementById('zoomVal').textContent = Math.round(zoom) + '%';
+    /* single-view PDF pages re-rasterise at the band the new
+       zoom settles into (debounced — see schedulePdfBandCheck
+       in the file-loading section) */
+    schedulePdfBandCheck();
   }
   /* The zoom readout between the − / ＋ buttons is always
      visible and simply updated by applyZoom above — it never
@@ -7386,7 +7805,7 @@
   }
   document.getElementById('zoomIn').addEventListener('click', function(){ setZoom(zoom + 25); });
   document.getElementById('zoomOut').addEventListener('click', function(){ setZoom(zoom - 25); });
-  window.addEventListener('resize', function(){ layoutStrip(); clampPan(); applyPan(); });
+  window.addEventListener('resize', function(){ layoutStrip(); clampPan(); applyPan(); schedulePdfBandCheck(); });
 
   /* Pinch zoom + one-finger pan on the stage background.
      Pointers are tracked at the viewport; sheet elements keep their
@@ -7577,7 +7996,12 @@
     if(currentKind === 'image') centerStage();
   });
   function isPdfFile(file){ return file.type === 'application/pdf' || /\.pdf$/i.test(file.name); }
-  function isImageFile(file){ return file.type.indexOf('image/') === 0; }
+  function isImageFile(file){
+    if(file.type && file.type.indexOf('image/') === 0) return true;
+    /* some pickers hand over an iPhone HEIF photo with no useful
+       type at all: the extension still gives it away */
+    return /\.(heic|heif)$/i.test(file.name || '');
+  }
   /* ---------- image metadata stripping （位置情報などの除去） ----------
      Photos can carry EXIF metadata — GPS location, capture time,
      device / camera details — inside the image bytes themselves.
@@ -7585,7 +8009,9 @@
      (and later packs into a saved session file) would still carry
      that metadata, and some phones warn about exactly that when a
      photo is picked. So every image is cleaned before it is used
-     at all, and cleaning is all-or-nothing:
+     whenever cleaning is possible at all — and it is possible
+     for almost everything. Cleaning is best-effort, not
+     all-or-nothing:
      - Raster images (JPEG / PNG / WebP / …) are re-encoded
        through a canvas: the canvas keeps only the pixels, so
        the re-encoded blob has no EXIF / GPS / XMP left in it.
@@ -7602,20 +8028,27 @@
        ones) is removed before the document is re-serialised.
        If the SVG cannot be parsed, is not an <svg> document,
        or a <metadata> element survives the removal, cleaning
-       is treated as failed — the SVG is never passed through
-       unprocessed.
+       is treated as failed for that image.
      - Any failure along the way (an undecodable image, a
        canvas limit, a failed re-encode, an unparseable SVG)
-       REJECTS with a metadata error: the original bytes are
-       never kept, stored or shown. Callers stop loading that
-       image and warn the user (see loadFiles / loadSessionFile)
-       instead of silently falling back to the unstripped file.
-     Because the page's srcBlob IS the cleaned blob, session
-     saves （作業の保存と再開） inherit the stripping for
-     free, and restoreSession runs stored images through here
-     once more in case an older save still holds an unstripped
-     original — if that cleaning fails, the whole restore is
-     aborted and the current work stays untouched. */
+       REJECTS with a metadata error, and the CALLER decides
+       what that means: createImagePage and restoreSession
+       both fall back to loading the original bytes as they
+       are, because the reader would rather have the photo
+       open — a HEIF the browser can display but not
+       re-encode is the classic case — than be turned away
+       over metadata that may not even be in it. The page
+       records which of the two happened (metaStripped), so
+       the load message can say 位置情報なし only when it is
+       actually true, and say just as plainly when an image
+       came in unstripped. An image the browser cannot decode
+       in either form still fails to load.
+     Because the page's srcBlob IS the blob it loaded with,
+     session saves （作業の保存と再開） inherit the outcome
+     for free, and restoreSession runs stored images through
+     here once more in case an older save still holds an
+     unstripped original, with the same best-effort fallback
+     instead of aborting the restore. */
   function metadataStripError(){
     var e = new Error('metadata');
     e.code = 'metadata-strip-failed';
@@ -7723,22 +8156,39 @@
       img.src = url;
     });
   }
+  /* decode a blob into a displayable image source: resolves
+     with the object URL and the natural size, rejects when the
+     browser cannot decode the bytes at all */
+  function loadImageBlob(blob){
+    return new Promise(function(resolve, reject){
+      var url = URL.createObjectURL(blob);
+      var img = new Image();
+      img.onload = function(){ resolve({ url: url, w: img.naturalWidth, h: img.naturalHeight }); };
+      img.onerror = function(){ try{ URL.revokeObjectURL(url); }catch(e){} reject(new Error('image')); };
+      img.src = url;
+    });
+  }
   function createImagePage(file){
-    // the image is stripped of its metadata FIRST (see above):
-    // the object URL, the dimensions and the srcBlob a session
-    // save later packs away all come from the cleaned bytes,
-    // never from the file as picked
-    return stripImageMetadata(file).then(function(clean){
-      return new Promise(function(resolve, reject){
-        var url = URL.createObjectURL(clean);
-        var img = new Image();
-        img.onload = function(){
-          var sh = makeDefaultSheet();
-          resolve({ kind: 'image', name: file.name, url: url, w: img.naturalWidth, h: img.naturalHeight, srcBlob: clean, srcMime: clean.type || file.type || '', marks: [], greens: [], pens: [], sheets: [sh], selectedSheetId: sh.id });
-        };
-        img.onerror = function(){ try{ URL.revokeObjectURL(url); }catch(e){} reject(new Error('image')); };
-        img.src = url;
+    // the image is stripped of its metadata FIRST whenever it
+    // can be (see above): the object URL, the dimensions and
+    // the srcBlob a session save later packs away all come
+    // from the cleaned bytes. Only when stripping itself is
+    // impossible — a HEIF photo this browser can display but
+    // not re-encode is the classic case — does the original
+    // file load as it is, with metaStripped:false on the page
+    // so the load message can say the location data may still
+    // be inside instead of claiming 位置情報なし. An image the
+    // browser cannot decode either way still fails to load.
+    function pageFrom(blob, mime, stripped){
+      return loadImageBlob(blob).then(function(r){
+        var sh = makeDefaultSheet();
+        return { kind: 'image', name: file.name, url: r.url, w: r.w, h: r.h, srcBlob: blob, srcMime: mime, metaStripped: stripped, marks: [], greens: [], pens: [], sheets: [sh], selectedSheetId: sh.id };
       });
+    }
+    return stripImageMetadata(file).then(function(clean){
+      return pageFrom(clean, clean.type || file.type || '', true);
+    }, function(){
+      return pageFrom(file, file.type || '', false);
     });
   }
   /* PDF documents parsed only to COUNT their pages for the
@@ -7748,13 +8198,41 @@
      of the document, and dropCountedPdfDocs destroys whatever
      is left when a load is cancelled at the confirmation. */
   var countedPdfDocs = new Map();
-  function loadPdfDoc(file){
-    if(typeof pdfjsLib === 'undefined'){
-      return Promise.reject(new Error('pdfjs'));
+  /* pdf.js, loaded lazily: the library script is fetched from
+     the CDN only the first time a PDF is actually opened (a
+     file pick, a page add, or a session restore that contains
+     a PDF), instead of on every app start. The promise is
+     cached, so every later PDF reuses the one load; a failed
+     load clears the cache, so the next attempt retries from
+     scratch. The worker URL is pinned as soon as the library
+     lands, exactly as the old static <script> tag setup did. */
+  var PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  var PDFJS_WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  var pdfJsPromise = null;
+  function ensurePdfJs(){
+    if(typeof pdfjsLib !== 'undefined'){
+      pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+      return Promise.resolve();
     }
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    if(pdfJsPromise) return pdfJsPromise;
+    pdfJsPromise = new Promise(function(resolve, reject){
+      var s = document.createElement('script');
+      s.src = PDFJS_URL;
+      s.onload = function(){
+        if(typeof pdfjsLib === 'undefined'){ pdfJsPromise = null; reject(new Error('pdfjs')); return; }
+        pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+        resolve();
+      };
+      s.onerror = function(){ pdfJsPromise = null; reject(new Error('pdfjs')); };
+      document.head.appendChild(s);
+    });
+    return pdfJsPromise;
+  }
+  function loadPdfDoc(file){
     if(countedPdfDocs.has(file)) return countedPdfDocs.get(file);
-    var p = file.arrayBuffer().then(function(buf){
+    var p = ensurePdfJs().then(function(){
+      return file.arrayBuffer();
+    }).then(function(buf){
       return pdfjsLib.getDocument({ data: buf }).promise;
     });
     countedPdfDocs.set(file, p);
@@ -7787,8 +8265,16 @@
   pdfAllBtn.addEventListener('click', function(){
     pdfRangeAll = !pdfRangeAll;
     syncPdfRangeUI();
+    /* the range is a browser-side value now: it is only the
+       next load's starting point, so it persists in the
+       browser and never enters a work file */
+    saveBrowserPrefs();
     if(!pdfRangeAll) pdfFromInput.focus();
   });
+  pdfFromInput.addEventListener('input', function(){ saveBrowserPrefs(); });
+  pdfFromInput.addEventListener('change', function(){ saveBrowserPrefs(); });
+  pdfToInput.addEventListener('input', function(){ saveBrowserPrefs(); });
+  pdfToInput.addEventListener('change', function(){ saveBrowserPrefs(); });
   syncPdfRangeUI();
   /* tapping the number fields themselves also turns
      「すべてのページ」 off and puts the cursor in the tapped
@@ -7811,6 +8297,7 @@
       pdfRangeAll = false;
       syncPdfRangeUI();
       syncStartRangeUI();
+      saveBrowserPrefs();
       if(input) input.focus();
     });
   }
@@ -7908,6 +8395,7 @@
       pdfToInput.value = toIn.value;
       syncPdfRangeUI();
       syncStartRangeUI();
+      saveBrowserPrefs();
       loadFiles(supported, mode, skipped);
     };
     yesNoNoCb = function(){
@@ -7969,10 +8457,6 @@
   }
   function loadFiles(supported, mode, skipped){
     toast('読み込み中…');
-    // failures while loading: metadata failures are counted
-    // separately so the warning can say exactly why that image
-    // was not loaded — its original bytes are never kept
-    var metadataSkipped = 0;
     // keep the files in the order the user picked them
     var chain = Promise.resolve([]);
     supported.forEach(function(file){
@@ -7981,25 +8465,40 @@
           return acc.concat(ps);
         }).catch(function(err){
           skipped++;
-          if(isMetadataStripError(err)) metadataSkipped++;
           return acc;
         });
       });
     });
     chain.then(function(newPages){
-      var otherSkipped = skipped - metadataSkipped;
-      var failNote = (metadataSkipped ? 'メタデータを除去できなかった画像が' + metadataSkipped + '件あり、元のデータを保持せず読み込みませんでした。' : '')
-        + (otherSkipped ? '開けなかったファイルが' + otherSkipped + '件ありました。' : '');
+      var failNote = skipped ? '開けなかったファイルが' + skipped + '件ありました。' : '';
       if(!newPages.length){
-        if(metadataSkipped){
-          toast('メタデータを除去できなかったため、画像を読み込みませんでした。元のデータは保持していません。別の形式でお試しください。');
-        } else if(getPdfPageRange()){
+        if(getPdfPageRange()){
           toast('指定したページ範囲に含まれるページがありませんでした。範囲を確認してください。');
         } else {
           toast('開けるファイルがありませんでした。別の形式でお試しください。');
         }
         return;
       }
+      /* location-data note for the load message: when every
+         image that just loaded had its metadata stripped, the
+         message says 位置情報なし outright — the reassurance
+         the reader asked to see at the bottom of the screen
+         after loading a photo. An image that could not be
+         stripped (loaded as it was, see createImagePage) is
+         reported just as plainly, so the claim is never made
+         for a page that may still carry its location data.
+         PDF pages are not photos, so a PDF-only load says
+         nothing either way. */
+      var imgCount = 0, strippedCount = 0;
+      newPages.forEach(function(p){
+        if(p.kind !== 'image') return;
+        imgCount++;
+        if(p.metaStripped) strippedCount++;
+      });
+      var metaNote = '';
+      if(imgCount && strippedCount === imgCount) metaNote = '位置情報なしです。';
+      else if(imgCount && strippedCount === 0) metaNote = '位置情報を消せなかったため、そのまま読み込みました。';
+      else if(imgCount) metaNote = '一部の画像は位置情報を消せなかったため、そのまま読み込みました。';
       clearUndo(); // a new document starts with a fresh undo history
       closeConvPanel(); // the panel's page may have been replaced by the load
       hideStartScreen(); // a document actually loaded: the start screen's job is done
@@ -8015,7 +8514,7 @@
         syncCurrentKind();
         updatePager();
         renderCurrentPage();
-        toast(newPages.length + 'ページを追加しました（全' + pages.length + 'ページ）。' + failNote);
+        toast(newPages.length + 'ページを追加しました（全' + pages.length + 'ページ）。' + failNote + metaNote);
       } else {
         pages = newPages;
         currentPageIdx = 0;
@@ -8023,11 +8522,11 @@
         updatePager();
         renderCurrentPage();
         if(pages.length > 1){
-          toast(pages.length + 'ページを読み込みました。右下の ‹ › ボタンや、その上でのフリックでめくれます。' + failNote);
+          toast(pages.length + 'ページを読み込みました。右下の ‹ › ボタンや、その上でのフリックでめくれます。' + failNote + metaNote);
         } else if(newPages[0].kind === 'pdf'){
-          toast('PDFを読み込みました。' + failNote);
+          toast('PDFを読み込みました。' + failNote + metaNote);
         } else {
-          toast('画像を読み込みました。' + failNote);
+          toast('画像を読み込みました。' + failNote + metaNote);
         }
       }
       refreshStripFull(true);
@@ -8035,20 +8534,77 @@
   }
   function handleFile(file){ if(file) handleFiles([file], 'replace'); }
 
-  function renderPdfPageFor(p){
+  /* ----- single-view PDF raster: width bands, like the strip -----
+     The single-page view used to rasterise every PDF page at a
+     fixed 1600px wide, whatever the screen or zoom: wasteful on
+     a phone (whose stage is a few hundred CSS px wide), and a
+     hard ceiling when zooming in on a big screen. It now uses
+     the strip's approach (see stripRenderBand): the raster
+     width follows the page's on-screen size — the stage's CSS
+     width × devicePixelRatio — in coarse bands, with the same
+     keep-if-within-2.5× hysteresis, and a zoom that settles at
+     a different band re-renders the page once (see
+     schedulePdfBandCheck, hooked into applyZoom). The band
+     ladder reaches higher than the strip's 1200 because only
+     one page is ever held here, so a deep zoom can end up
+     crisper than the old fixed 1600. pdfShownPage / pdfShownW
+     track what the doc canvas currently holds; anything else
+     that paints into the doc canvas (the sample, a processed
+     bitmap) clears pdfShownPage, so a stale "already shown"
+     is never trusted. */
+  var pdfShownPage = null; // page object whose bitmap is on docCanvas
+  var pdfShownW = 0;       // that bitmap's width band
+  var pdfAgainReq = null;  // same-page re-render asked for mid-render
+  var pdfBandTimer = null; // debounce for the zoom-settle check
+  function singlePdfBand(){
+    var w = stage.offsetWidth || Math.round(scroll.clientWidth * zoom / 100) || 800;
+    var need = Math.ceil(w * (window.devicePixelRatio || 1));
+    var bands = [240, 400, 600, 900, 1200, 1600, 2000];
+    for(var i = 0; i < bands.length; i++){ if(need <= bands[i]) return bands[i]; }
+    return 2000;
+  }
+  /* the strip's hysteresis, mirrored: the held bitmap is
+     good enough while it sits between the band and 2.5× it */
+  function pdfBandGood(band){
+    return !!pdfShownPage && pdfShownW >= band && pdfShownW <= band * 2.5;
+  }
+  function renderPdfPageFor(p){ requestPdfRender(p, false); }
+  /* keepView = a re-render of the page already on screen (the
+     zoom settled at a new band): the completion then only
+     repaints the overlays — the pen canvas follows the doc
+     canvas's new pixel size — and leaves the view, the pager
+     and the centring exactly where the user put them. */
+  function requestPdfRender(p, keepView){
     if(!p || !p.pdfDoc) return;
-    if(pdfRendering){ pdfPendingIdx = currentPageIdx; return; }
+    if(pdfRendering){
+      if(keepView) pdfAgainReq = { page: p };
+      else pdfPendingIdx = currentPageIdx;
+      return;
+    }
+    var band = singlePdfBand();
+    if(pdfShownPage === p && currentPage() === p && pdfBandGood(band)){
+      /* the canvas already shows this page at a good-enough
+         width: just make sure it is the visible surface and
+         the overlays are in step */
+      docCanvas.style.display = 'block';
+      docImg.style.display = 'none';
+      if(typeof renderMarks === 'function') renderMarks();
+      if(typeof renderGreens === 'function') renderGreens();
+      if(typeof renderPens === 'function') renderPens();
+      if(!keepView){ updatePager(); updateDocHeader(); centerStage(); }
+      return;
+    }
     pdfRendering = true;
     var requestedIdx = currentPageIdx;
     var requestedPage = p;
     p.pdfDoc.getPage(p.pageNum).then(function(page){
       var viewport = page.getViewport({ scale: 1 });
-      var targetW = 1600;
-      var scale = targetW / viewport.width;
+      var scale = band / viewport.width;
       var vp = page.getViewport({ scale: scale });
       docCanvas.width = vp.width; docCanvas.height = vp.height;
       docCanvas.style.display = 'block';
       docImg.style.display = 'none';
+      pdfShownPage = requestedPage; pdfShownW = band;
       var ctx = docCanvas.getContext('2d');
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,vp.width,vp.height);
       return page.render({ canvasContext: ctx, viewport: vp }).promise;
@@ -8064,18 +8620,52 @@
       pdfPendingIdx = null;
       // if the user flipped away to a non-PDF page mid-render, that
       // page already rendered itself; don't stomp on it
-      if(currentPage() !== requestedPage) return;
+      if(currentPage() !== requestedPage){ drainPdfAgain(); return; }
       if(typeof renderMarks === 'function') renderMarks();
       if(typeof renderGreens === 'function') renderGreens();
       if(typeof renderPens === 'function') renderPens();
-      updatePager();
-      updateDocHeader();
-      centerStage();
+      if(!keepView){
+        updatePager();
+        updateDocHeader();
+        centerStage();
+      }
+      drainPdfAgain();
     }).catch(function(){
       pdfRendering = false;
       pdfPendingIdx = null;
-      if(currentPage() === requestedPage) toast('PDFのページを表示できませんでした。');
+      /* a failed render must not be remembered as "shown":
+         the next request for this page has to try again */
+      if(pdfShownPage === requestedPage) pdfShownPage = null;
+      if(currentPage() === requestedPage && !keepView) toast('PDFのページを表示できませんでした。');
+      drainPdfAgain();
     });
+  }
+  /* a same-page re-render that was asked for while a render
+     was in flight (the zoom kept settling): run it now if its
+     page is still the one on screen */
+  function drainPdfAgain(){
+    var req = pdfAgainReq; pdfAgainReq = null;
+    if(req && req.page === currentPage() && !isStripMode()) requestPdfRender(req.page, true);
+  }
+  /* After a zoom (or a viewport resize) settles, check whether
+     the held raster still matches the band the page is now
+     shown at; if not, re-render once at the new band. The
+     debounce keeps a pinch or a button held down from
+     re-rendering mid-gesture: the page briefly stays soft,
+     then sharpens — the same feel as the strip's banding. */
+  function schedulePdfBandCheck(){
+    if(isStripMode()) return;
+    if(pdfBandTimer) clearTimeout(pdfBandTimer);
+    pdfBandTimer = setTimeout(function(){
+      pdfBandTimer = null;
+      if(isStripMode()) return;
+      var p = currentPage();
+      if(!p || p.kind !== 'pdf') return;
+      if(displayCanvasOf(p)) return; // a processed bitmap is shown instead
+      if(pdfShownPage !== p) return;
+      if(pdfBandGood(singlePdfBand())) return;
+      requestPdfRender(p, true);
+    }, 280);
   }
 
   document.getElementById('fileInput').addEventListener('change', function(){
@@ -8193,8 +8783,8 @@
     syncStartRangeUI();
     if(!pdfRangeAll) startFromInput.focus();
   });
-  startFromInput.addEventListener('input', function(){ pdfFromInput.value = startFromInput.value; });
-  startToInput.addEventListener('input', function(){ pdfToInput.value = startToInput.value; });
+  startFromInput.addEventListener('input', function(){ pdfFromInput.value = startFromInput.value; saveBrowserPrefs(); });
+  startToInput.addEventListener('input', function(){ pdfToInput.value = startToInput.value; saveBrowserPrefs(); });
   syncStartRangeUI();
   // tapping this card's (disabled) number fields turns
   // 「すべてのページ」 off too, exactly like the drawer's
@@ -8237,8 +8827,8 @@
 
   /* ---------- export (PDF / image) ----------
      PDF export: every page in `pages` is rendered off-screen at
-     export resolution (PDF source pages through pdf.js at the
-     same 1600px width the viewer uses, image pages at their
+     export resolution (PDF source pages through pdf.js at a
+     fixed 1600px width, image pages at their
      natural size capped at 2000px wide, the sample re-painted),
      the chosen elements (green markers, marks and/or pen
      strokes) are drawn over it in page-% coordinates exactly as
@@ -8246,7 +8836,10 @@
      and the result is JPEG-encoded and embedded into a small
      hand-built PDF — one PDF page per document page, sized to
      the page's own aspect. No library and no network: the file
-     is assembled as bytes in memory and downloaded.
+     is written page by page into a chunked writer (see
+     createPdfWriter), each rendered page being released as
+     soon as its bytes are in, instead of every page's image
+     being held in memory until the whole file is assembled.
      Image export: the same render of just the current page,
      saved as a PNG.
      The red sheets are never exported — they are a viewing aid,
@@ -8462,11 +9055,22 @@
     for(var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return arr;
   }
-  /* Assemble a minimal PDF 1.3 file with one JPEG image per page.
-     Offsets are tracked in bytes as chunks are appended, so the
-     xref table is exact. Page boxes follow each page's aspect:
-     fitted within A4-ish bounds (595 × 842 pt). */
-  function buildPdfBlob(images){
+  /* A minimal PDF 1.3 writer with one JPEG image per page,
+     filled page by page: the caller renders ONE page, hands
+     its JPEG bytes to addPage, and can release the rendered
+     canvas at once — the bytes are appended to the file's
+     chunk list immediately, so exporting a long document no
+     longer holds every page's rendered image in memory at
+     the same time, only the finished file itself (the chunks
+     ARE the file being built). Offsets are tracked in bytes
+     as chunks are appended, so the xref table written by
+     finish() is exact. Page boxes follow each page's aspect:
+     fitted within A4-ish bounds (595 × 842 pt). The Pages
+     tree is written up front: the page count is known before
+     the first page is rendered, and object numbers are
+     assigned by page index, so the Kids list is complete
+     before any page object exists. */
+  function createPdfWriter(pageCount){
     var chunks = [], offsets = {}, pos = 0;
     function pushStr(s){
       var arr = new Uint8Array(s.length);
@@ -8476,40 +9080,46 @@
     function pushBytes(b){ chunks.push(b); pos += b.length; }
     pushStr('%PDF-1.3\n');
     pushBytes(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
-    var n = images.length;
     var catalogNum = 1, pagesNum = 2;
     function objNum(i, kind){ return 3 + i * 3 + kind; } // kind: 0 page, 1 content, 2 image
-    var kids = images.map(function(_, i){ return objNum(i, 0) + ' 0 R'; }).join(' ');
+    var kids = [];
+    for(var k = 0; k < pageCount; k++) kids.push(objNum(k, 0) + ' 0 R');
     offsets[catalogNum] = pos;
     pushStr(catalogNum + ' 0 obj\n<< /Type /Catalog /Pages ' + pagesNum + ' 0 R >>\nendobj\n');
     offsets[pagesNum] = pos;
-    pushStr(pagesNum + ' 0 obj\n<< /Type /Pages /Kids [' + kids + '] /Count ' + n + ' >>\nendobj\n');
-    images.forEach(function(img, i){
-      var pageW = 595, pageH = 595 * img.h / img.w;
-      if(pageH > 842){ pageH = 842; pageW = 842 * img.w / img.h; }
-      pageW = Math.round(pageW * 100) / 100;
-      pageH = Math.round(pageH * 100) / 100;
-      var content = 'q\n' + pageW + ' 0 0 ' + pageH + ' 0 0 cm\n/Im0 Do\nQ\n';
-      offsets[objNum(i, 0)] = pos;
-      pushStr(objNum(i, 0) + ' 0 obj\n<< /Type /Page /Parent ' + pagesNum + ' 0 R /MediaBox [0 0 ' + pageW + ' ' + pageH + '] /Resources << /XObject << /Im0 ' + objNum(i, 2) + ' 0 R >> >> /Contents ' + objNum(i, 1) + ' 0 R >>\nendobj\n');
-      offsets[objNum(i, 1)] = pos;
-      pushStr(objNum(i, 1) + ' 0 obj\n<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream\nendobj\n');
-      offsets[objNum(i, 2)] = pos;
-      pushStr(objNum(i, 2) + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + img.w + ' /Height ' + img.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + img.data.length + ' >>\nstream\n');
-      pushBytes(img.data);
-      pushStr('\nendstream\nendobj\n');
-    });
-    var maxObj = objNum(n - 1, 2);
-    var xrefPos = pos;
-    var xref = 'xref\n0 ' + (maxObj + 1) + '\n0000000000 65535 f \n';
-    for(var o = 1; o <= maxObj; o++){
-      var off = String(offsets[o] || 0);
-      while(off.length < 10) off = '0' + off;
-      xref += off + ' 00000 n \n';
-    }
-    pushStr(xref);
-    pushStr('trailer\n<< /Size ' + (maxObj + 1) + ' /Root ' + catalogNum + ' 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF\n');
-    return new Blob(chunks, { type: 'application/pdf' });
+    pushStr(pagesNum + ' 0 obj\n<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + pageCount + ' >>\nendobj\n');
+    var next = 0;
+    return {
+      addPage: function(img){
+        var i = next++;
+        var pageW = 595, pageH = 595 * img.h / img.w;
+        if(pageH > 842){ pageH = 842; pageW = 842 * img.w / img.h; }
+        pageW = Math.round(pageW * 100) / 100;
+        pageH = Math.round(pageH * 100) / 100;
+        var content = 'q\n' + pageW + ' 0 0 ' + pageH + ' 0 0 cm\n/Im0 Do\nQ\n';
+        offsets[objNum(i, 0)] = pos;
+        pushStr(objNum(i, 0) + ' 0 obj\n<< /Type /Page /Parent ' + pagesNum + ' 0 R /MediaBox [0 0 ' + pageW + ' ' + pageH + '] /Resources << /XObject << /Im0 ' + objNum(i, 2) + ' 0 R >> >> /Contents ' + objNum(i, 1) + ' 0 R >>\nendobj\n');
+        offsets[objNum(i, 1)] = pos;
+        pushStr(objNum(i, 1) + ' 0 obj\n<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream\nendobj\n');
+        offsets[objNum(i, 2)] = pos;
+        pushStr(objNum(i, 2) + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + img.w + ' /Height ' + img.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + img.data.length + ' >>\nstream\n');
+        pushBytes(img.data);
+        pushStr('\nendstream\nendobj\n');
+      },
+      finish: function(){
+        var maxObj = objNum(pageCount - 1, 2);
+        var xrefPos = pos;
+        var xref = 'xref\n0 ' + (maxObj + 1) + '\n0000000000 65535 f \n';
+        for(var o = 1; o <= maxObj; o++){
+          var off = String(offsets[o] || 0);
+          while(off.length < 10) off = '0' + off;
+          xref += off + ' 00000 n \n';
+        }
+        pushStr(xref);
+        pushStr('trailer\n<< /Size ' + (maxObj + 1) + ' /Root ' + catalogNum + ' 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF\n');
+        return new Blob(chunks, { type: 'application/pdf' });
+      }
+    };
   }
   function exportPdf(){
     if(exporting || !pages.length) return;
@@ -8517,23 +9127,34 @@
     var targetName = EXPORT_TARGET_NAMES[document.getElementById('exportTarget').value];
     setExportBusy(true);
     toast('PDFを作成しています…');
-    var images = [];
+    /* pages are streamed into the file one at a time (see
+       createPdfWriter): each page is rendered, encoded and
+       appended, and its canvas bitmap is released before the
+       next page is rendered, so the export's memory stays
+       close to one page plus the finished file, no matter how
+       many pages the document has */
+    var writer = createPdfWriter(pages.length);
     var chain = Promise.resolve();
     pages.forEach(function(page){
       chain = chain.then(function(){
         return renderExportCanvas(page, opts).then(function(canvas){
-          images.push({
+          var img = {
             data: dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92)),
             w: canvas.width, h: canvas.height
-          });
+          };
+          writer.addPage(img);
+          img.data = null;
+          /* release the rendered bitmap now, not at the
+             garbage collector's leisure */
+          canvas.width = 0; canvas.height = 0;
         });
       });
     });
     chain.then(function(){
-      var blob = buildPdfBlob(images);
+      var blob = writer.finish();
       setExportBusy(false);
       showExportResult(blob, '赤シート_' + stampFilename() + '.pdf', 'pdf');
-      toast('PDFを作成しました（全' + images.length + 'ページ／焼き込む要素：' + targetName + '）。');
+      toast('PDFを作成しました（全' + pages.length + 'ページ／焼き込む要素：' + targetName + '）。');
     }).catch(function(){
       setExportBusy(false);
       toast('PDFの書き出しに失敗しました。');
@@ -8608,7 +9229,8 @@
      left. PDF pages are NOT all rasterised at once: only the
      pages inside (or near) the viewport hold a real bitmap,
      rendered at a width band matched to their on-screen size
-     (240–1200px; the single view uses 1600). Pages outside
+     (240–1200px; the single view bands its one page the same
+     way, over a wider ladder). Pages outside
      that window keep a tiny placeholder bitmap and a 1×1 pen
      layer, and are drawn when they scroll into range — see
      updateStripWindow. Eagerly rasterising every page of a
@@ -8883,7 +9505,7 @@
          added themselves at the default size and spot, which
          then vanished the moment the strip refreshed */
       if(s.def !== true) return;
-      if(s.x === 20 && s.y === 35 && s.w === 60 && s.h === 30){
+      if(s.x === 20 && s.y === 35 && s.w === sheetDefaultW && s.h === sheetDefaultH){
         pg.sheets = [];
         pg.selectedSheetId = null;
         if(idx === currentPageIdx) changedCurrent = true;
@@ -9070,6 +9692,13 @@
           else if(pen.width !== 1){ pen.width = 1; pen.height = 1; }
         }
       }
+      /* processed bitmaps follow the same window: a page
+         outside it drops its conversion / correction
+         canvases (the settings stay on the page and the
+         bitmap is rebuilt from them on return); a page
+         inside it gets them back */
+      if(want) ensureProcessedCanvas(pg);
+      else if(pg !== convPanelPage) releaseProcessedCanvases(pg);
     }
   }
   function updateStripPageWindow(pg){
@@ -10602,6 +11231,9 @@
      the current work untouched), then re-applies the settings
      through the same variables / controls the settings view
      uses, so the app comes back exactly as it was left.
+     The save streams its sources into the file one at a time
+     (see saveSession), so a long document's save no longer
+     peaks at every file's base64 plus the whole JSON at once.
      Saving reuses the export result panel (showExportResult):
      inside an app webview a programmatic download click is
      silently swallowed, while the panel's real-tap share /
@@ -10645,8 +11277,12 @@
   /* One entry per SOURCE file: PDF pages that share one pdfDoc
      share one entry; every image page is its own entry. Each
      page is tagged with its entry's id in pg._sessFileId for
-     buildSessionData (the tag is removed again right after). */
-  function collectSessionFiles(){
+     saveSession (the tag is removed again right after). The
+     entries carry no file bytes: each file's base64 is read
+     on demand by sessionEntryBase64 while the save streams
+     it into the output (see saveSession), so a save never
+     holds every file's encoding at once. */
+  function collectSessionEntries(){
     var entries = [];
     var pdfDocsSeen = [], pdfEntryPos = [];
     pages.forEach(function(pg){
@@ -10655,75 +11291,74 @@
         if(di < 0){
           pdfDocsSeen.push(pg.pdfDoc);
           pdfEntryPos.push(entries.length);
-          entries.push({ id: 'f' + (entries.length + 1), kind: 'pdf', name: pg.name, mime: 'application/pdf', blob: pg.srcBlob || null, doc: pg.pdfDoc, url: null, data: null });
+          entries.push({ id: 'f' + (entries.length + 1), kind: 'pdf', name: pg.name, mime: 'application/pdf', blob: pg.srcBlob || null, doc: pg.pdfDoc, url: null });
           di = pdfDocsSeen.length - 1;
         }
         pg._sessFileId = entries[pdfEntryPos[di]].id;
       } else if(pg.kind === 'image'){
-        entries.push({ id: 'f' + (entries.length + 1), kind: 'image', name: pg.name, mime: pg.srcMime || (pg.srcBlob && pg.srcBlob.type) || 'image/png', blob: pg.srcBlob || null, doc: null, url: pg.url, data: null });
+        entries.push({ id: 'f' + (entries.length + 1), kind: 'image', name: pg.name, mime: pg.srcMime || (pg.srcBlob && pg.srcBlob.type) || 'image/png', blob: pg.srcBlob || null, doc: null, url: pg.url });
         pg._sessFileId = entries[entries.length - 1].id;
       } else {
         pg._sessFileId = null;
       }
     });
-    var chain = Promise.resolve();
-    entries.forEach(function(en){
-      chain = chain.then(function(){
-        if(en.blob) return blobToBase64(en.blob);
-        if(en.kind === 'pdf' && en.doc && typeof en.doc.getData === 'function'){
-          return en.doc.getData().then(function(u8){ return bytesToBase64(u8); });
-        }
-        if(en.kind === 'image' && en.url){
-          return fetch(en.url).then(function(r){ return r.blob(); }).then(blobToBase64);
-        }
-        throw new Error('source');
-      }).then(function(b64){ en.data = b64; });
-    });
-    return chain.then(function(){ return entries; });
+    return entries;
+  }
+  /* One source file's bytes as base64, read on demand at save
+     time: the stored file itself when the page kept one,
+     pdf.js' getData() for a PDF that somehow has none, or a
+     fetch of the object URL for an image. */
+  function sessionEntryBase64(en){
+    if(en.blob) return blobToBase64(en.blob);
+    if(en.kind === 'pdf' && en.doc && typeof en.doc.getData === 'function'){
+      return en.doc.getData().then(function(u8){ return bytesToBase64(u8); });
+    }
+    if(en.kind === 'image' && en.url){
+      return fetch(en.url).then(function(r){ return r.blob(); }).then(blobToBase64);
+    }
+    return Promise.reject(new Error('source'));
+  }
+  /* One source file's bytes as a Blob, for the autosave: the
+     stored file itself when the page kept one (the usual
+     case — no copy is made here; IndexedDB stores the Blob
+     as binary, never base64), pdf.js' getData() for a PDF
+     that somehow has none, or a fetch of the object URL for
+     an image. */
+  function sessionEntryBlob(en){
+    if(en.blob) return Promise.resolve(en.blob);
+    if(en.kind === 'pdf' && en.doc && typeof en.doc.getData === 'function'){
+      return en.doc.getData().then(function(u8){ return new Blob([u8], { type: 'application/pdf' }); });
+    }
+    if(en.kind === 'image' && en.url){
+      return fetch(en.url).then(function(r){ return r.blob(); });
+    }
+    return Promise.reject(new Error('source'));
   }
   function collectSessionSettings(){
-    return {
-      density: density,
-      markSizePct: markSizePct,
-      markHue: markHue,
-      greenOpacity: greenOpacity,
-      penThickness: penThickness,
-      penColor: penColor,
-      btnOpacity: btnOpacity,
-      warmStrength: warmStrength,
-      themeMode: themeMode,
-      displayMode: displayMode,
-      gapPct: Math.round(gapFrac * 100),
-      tategaki: tategaki,
-      sheetPerPage: sheetPerPage,
-      sheetsVisible: toggle.getAttribute('aria-checked') === 'true',
-      dotsVisible: dotToggle.getAttribute('aria-checked') === 'true',
-      peekVisible: peekToggle.getAttribute('aria-checked') === 'true',
-      navLeft: navSideToggle.getAttribute('aria-checked') === 'true',
-      lefty: leftyMode,
-      pdfRangeAll: pdfRangeAll,
-      pdfFrom: pdfFromInput.value,
-      pdfTo: pdfToInput.value,
-      exportTarget: document.getElementById('exportTarget').value,
-      zoom: zoom
-    };
+    /* Only the work settings ride in a session record — the
+       same list for a manual 作業ファイル and for the
+       IndexedDB autosave, whose contents are identical by
+       design (see the preset / autosave section). The
+       browser-side values are deliberately NOT here: the
+       テーマ / その他 preferences (themeMode, dotsVisible,
+       btnOpacity, warmStrength, peekVisible, navLeft, lefty),
+       the mark colour, the PDF page range, the export target,
+       and the autosave switch / startup behaviour all belong
+       to this browser and persist there (see the
+       browser-preferences section). Older files that still
+       contain any of them have those fields ignored on
+       restore. collectWorkSettings itself is defined in the
+       preset / autosave section below (a hoisted function
+       declaration in this same scope). */
+    return collectWorkSettings();
   }
-  function buildSessionData(entries){
-    return {
-      app: 'red-sheet-app',
-      type: 'session',
-      version: 1,
-      savedAt: new Date().toISOString(),
-      currentPageIdx: currentPageIdx,
-      counters: { nextId: nextId, nextMarkId: nextMarkId, nextGreenId: nextGreenId, nextPenId: nextPenId },
-      settings: collectSessionSettings(),
-      sharedSheets: sharedSheets ? cloneSheets(sharedSheets) : null,
-      sharedSelectedId: (sharedSelectedId != null ? sharedSelectedId : null),
-      files: entries.map(function(en){
-        return { id: en.id, kind: en.kind, name: en.name, mime: en.mime, data: en.data };
-      }),
-      pages: pages.map(function(pg){
-        return {
+  /* The pages array of a session file: pure page state (the
+     source files' bytes are streamed in separately by
+     saveSession), so serialising it stays light no matter
+     how large the sources are. */
+  function buildSessionPages(){
+    return pages.map(function(pg){
+      return {
           kind: pg.kind,
           name: pg.name,
           pageNum: (pg.pageNum != null ? pg.pageNum : null),
@@ -10743,12 +11378,11 @@
           regions: (pg.regions || []).map(function(r){ return { x: r.x, y: r.y, w: r.w, h: r.h }; }),
           marks: (pg.marks || []).map(function(m){ return { id: m.id, x: m.x, y: m.y }; }),
           greens: (pg.greens || []).map(function(g){ return { id: g.id, x: g.x, y: g.y, w: g.w, h: g.h }; }),
-          pens: (pg.pens || []).map(function(st){ return { id: st.id, w: st.w, pts: (st.pts || []).map(function(pt){ return [pt[0], pt[1]]; }) }; }),
+          pens: (pg.pens || []).map(function(st){ return { id: st.id, w: st.w, c: st.c || null, pts: (st.pts || []).map(function(pt){ return [pt[0], pt[1]]; }) }; }),
           sheets: cloneSheets(pg.sheets || []),
           selectedSheetId: (pg.selectedSheetId != null ? pg.selectedSheetId : null)
-        };
-      })
-    };
+      };
+    });
   }
   function clearSessTags(){
     pages.forEach(function(pg){ delete pg._sessFileId; });
@@ -10764,10 +11398,45 @@
     setSessionBusy(true);
     document.getElementById('sessionInfo').textContent = '保存ファイルを作成しています…';
     toast('保存ファイルを作成しています…');
-    collectSessionFiles().then(function(entries){
-      var data = buildSessionData(entries);
+    /* the file is assembled as Blob parts, streamed one source
+       file at a time: each file's base64 is encoded, appended
+       to the parts and let go before the next file is read,
+       and the JSON text is never built as one giant string on
+       top of all the encodings — so saving a long document
+       holds roughly one source file's encoding plus the
+       finished file, instead of every file's base64 AND the
+       whole serialised JSON at the same time. The parts join
+       into exactly the same JSON document as before: the
+       head object (everything but files / pages), then
+       each file's metadata and data, then the pages array. */
+    var entries = collectSessionEntries();
+    var headJson = JSON.stringify({
+      app: 'red-sheet-app',
+      type: 'session',
+      version: 1,
+      savedAt: new Date().toISOString(),
+      currentPageIdx: currentPageIdx,
+      counters: { nextId: nextId, nextMarkId: nextMarkId, nextGreenId: nextGreenId, nextPenId: nextPenId },
+      settings: collectSessionSettings(),
+      sharedSheets: sharedSheets ? cloneSheets(sharedSheets) : null,
+      sharedSelectedId: (sharedSelectedId != null ? sharedSelectedId : null)
+    });
+    var parts = [headJson.slice(0, -1) + ',"files":['];
+    var chain = Promise.resolve();
+    entries.forEach(function(en, idx){
+      chain = chain.then(function(){
+        return sessionEntryBase64(en).then(function(b64){
+          var meta = JSON.stringify({ id: en.id, kind: en.kind, name: en.name, mime: en.mime });
+          parts.push((idx ? ',' : '') + meta.slice(0, -1) + ',"data":"');
+          parts.push(b64);
+          parts.push('"}');
+        });
+      });
+    });
+    chain.then(function(){
+      parts.push('],"pages":' + JSON.stringify(buildSessionPages()) + '}');
       clearSessTags();
-      var blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+      var blob = new Blob(parts, { type: 'application/json' });
       setSessionBusy(false);
       document.getElementById('sessionInfo').textContent = '全' + pages.length + 'ページを保存ファイルにまとめました（' + fmtFileSize(blob.size) + '）。';
       showExportResult(blob, '赤シート作業_' + stampFilename() + '.json', 'session');
@@ -10794,28 +11463,43 @@
   function restoreSession(data){
     var fileById = {};
     var chain = Promise.resolve();
-    data.files.forEach(function(fe){
+    (data.files || []).forEach(function(fe){
       chain = chain.then(function(){
-        var bytes = base64ToBytes(fe.data || '');
         var mime = fe.mime || (fe.kind === 'pdf' ? 'application/pdf' : 'image/png');
-        var rec = { kind: fe.kind, name: fe.name, mime: mime, blob: new Blob([bytes], { type: mime }), pdfDoc: null, url: null, w: 0, h: 0 };
+        /* a manual session file carries each source as base64
+           text; an autosave record carries it as a Blob — the
+           binary itself, straight out of IndexedDB. Both land
+           in the same rec shape below. */
+        var storedBlob = (fe.blob && typeof fe.blob === 'object' && typeof fe.blob.arrayBuffer === 'function') ? fe.blob : null;
+        var rec = { kind: fe.kind, name: fe.name, mime: mime, blob: storedBlob || new Blob([base64ToBytes(fe.data || '')], { type: mime }), pdfDoc: null, url: null, w: 0, h: 0 };
         fileById[fe.id] = rec;
         if(fe.kind === 'pdf'){
-          if(typeof pdfjsLib === 'undefined') throw new Error('pdfjs');
-          pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-          return pdfjsLib.getDocument({ data: bytes.slice() }).promise.then(function(doc){ rec.pdfDoc = doc; });
+          var bytesPromise = storedBlob
+            ? storedBlob.arrayBuffer().then(function(buf){ return new Uint8Array(buf); })
+            : Promise.resolve(base64ToBytes(fe.data || ''));
+          return bytesPromise.then(function(bytes){
+            return ensurePdfJs().then(function(){
+              return pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+            });
+          }).then(function(doc){ rec.pdfDoc = doc; });
         }
         /* images stored in a session file go through the same
-           metadata stripping as freshly picked ones (see
-           stripImageMetadata): a session saved before stripping
-           existed can still hold an original photo with its
-           location data inside, and it must not come back in.
-           If stripping fails, this rejects and the whole
-           restore is aborted — the stored original is never
-           assigned to a page or kept as its srcBlob */
+           best-effort metadata stripping as freshly picked
+           ones (see stripImageMetadata): a session saved before
+           stripping existed can still hold an original photo
+           with its location data inside, and it comes back out
+           whenever stripping works. When it cannot — a stored
+           HEIF photo is the classic case — the stored bytes are
+           restored as they are, exactly like a fresh load,
+           rather than aborting the whole restore; only an image
+           the browser cannot decode at all fails the restore. */
         return stripImageMetadata(rec.blob).then(function(clean){
-          rec.blob = clean;
-          rec.mime = clean.type || rec.mime;
+          return clean;
+        }, function(){
+          return rec.blob;
+        }).then(function(useBlob){
+          rec.blob = useBlob;
+          rec.mime = useBlob.type || rec.mime;
           rec.url = URL.createObjectURL(rec.blob);
           return new Promise(function(resolve, reject){
             var img = new Image();
@@ -10831,7 +11515,7 @@
       data.pages.forEach(function(sp){
         var marksCopy = (sp.marks || []).map(function(m){ return { id: m.id, x: m.x, y: m.y }; });
         var greensCopy = (sp.greens || []).map(function(g){ return { id: g.id, x: g.x, y: g.y, w: g.w, h: g.h }; });
-        var pensCopy = (sp.pens || []).map(function(st){ return { id: st.id, w: st.w, pts: (st.pts || []).map(function(pt){ return [pt[0], pt[1]]; }) }; });
+        var pensCopy = (sp.pens || []).map(function(st){ return { id: st.id, w: st.w, c: st.c || null, pts: (st.pts || []).map(function(pt){ return [pt[0], pt[1]]; }) }; });
         var sheetsCopy = cloneSheets(sp.sheets || []);
         var selId = (sp.selectedSheetId != null ? sp.selectedSheetId : null);
         /* a saved colour conversion is just its parameters —
@@ -10925,11 +11609,9 @@
       document.getElementById('markSizeRange').value = st.markSizePct;
       document.getElementById('markSizeOut').textContent = Math.round(st.markSizePct) + '%';
     }
-    if(typeof st.markHue === 'number'){
-      markHue = st.markHue;
-      document.getElementById('markHueRange').value = st.markHue;
-      applyMarkColor();
-    }
+    /* no markHue here: the mark colour is a browser-side
+       display setting now, so a value in an older file is
+       simply ignored and this browser's own colour stays */
     if(typeof st.greenOpacity === 'number'){
       greenOpacity = st.greenOpacity;
       document.getElementById('greenAlphaRange').value = st.greenOpacity;
@@ -10943,50 +11625,28 @@
       penColor = penInkOf(st.penColor);
     }
     if(typeof syncPenControls === 'function') syncPenControls();
-    if(typeof st.btnOpacity === 'number'){
-      btnOpacity = st.btnOpacity;
-      document.getElementById('btnAlphaRange').value = st.btnOpacity;
-      document.getElementById('btnAlphaOut').textContent = Math.round(st.btnOpacity) + '%';
-      applyBtnOpacity();
-    }
-    if(typeof st.warmStrength === 'number'){
-      warmStrength = st.warmStrength;
-      document.getElementById('warmRange').value = st.warmStrength;
-      document.getElementById('warmOut').textContent = Math.round(st.warmStrength) + '%';
-      applyWarmth();
-    }
+    /* no btnOpacity / warmStrength here: the テーマ sliders
+       are browser-saved preferences now (see collectSessionSettings) */
     if(typeof st.gapPct === 'number'){
       gapFrac = st.gapPct / 100;
       document.getElementById('gapRange').value = st.gapPct;
       document.getElementById('gapOut').textContent = Math.round(st.gapPct) + '%';
     }
-    /* toggle settings: control state + the body class each one drives */
+    /* toggle settings: control state + the body class each one drives.
+       The テーマ / その他 toggles (dots, peek button, nav side,
+       left-handed mode) and the theme mode are NOT restored
+       from the file — they are this browser's own preferences
+       (see the browser-preferences section), so a resumed file
+       keeps whatever look this device already has; the same
+       fields in an older file are simply ignored here. */
     var sheetsOn = st.sheetsVisible !== false;
     toggle.setAttribute('aria-checked', String(sheetsOn));
     document.body.classList.toggle('sheets-off', !sheetsOn);
-    var dotsOn = st.dotsVisible !== false;
-    dotToggle.setAttribute('aria-checked', String(dotsOn));
-    document.body.classList.toggle('no-dots', !dotsOn);
-    var peekOn = st.peekVisible !== false;
-    peekToggle.setAttribute('aria-checked', String(peekOn));
-    document.body.classList.toggle('hide-peek', !peekOn);
-    var navLeft = st.navLeft === true;
-    navSideToggle.setAttribute('aria-checked', String(navLeft));
-    document.body.classList.toggle('nav-left', navLeft);
-    setLefty(st.lefty === true);
     setTategaki(st.tategaki === true);
-    if(st.themeMode === 'light' || st.themeMode === 'dark' || st.themeMode === 'system') setThemeMode(st.themeMode);
-    /* PDF page-range setting (ファイル view) */
-    pdfRangeAll = st.pdfRangeAll !== false;
-    if(typeof st.pdfFrom === 'string' || typeof st.pdfFrom === 'number') pdfFromInput.value = st.pdfFrom;
-    if(typeof st.pdfTo === 'string' || typeof st.pdfTo === 'number') pdfToInput.value = st.pdfTo;
-    syncPdfRangeUI();
-    if(typeof st.exportTarget === 'string'){
-      var et = document.getElementById('exportTarget');
-      for(var oi = 0; oi < et.options.length; oi++){
-        if(et.options[oi].value === st.exportTarget){ et.value = st.exportTarget; break; }
-      }
-    }
+    /* no PDF page range / export target here either: both are
+       browser-side values now (the next load's starting point
+       / the last choice made), so values in an older file are
+       simply ignored and this browser's own values stay */
     if(typeof st.zoom === 'number') zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, st.zoom));
     /* render in the saved display mode */
     var targetMode = (st.displayMode === 'strip' || st.displayMode === 'vstrip') ? st.displayMode : 'single';
@@ -10995,20 +11655,31 @@
     renderCurrentPage();
     if(targetMode !== displayMode) setDisplayMode(targetMode);
     else refreshStripFull(true);
-    /* paper corrections and colour conversions: the bitmaps
-       are rebuilt from each page's original now that the pages
-       exist — the correction first, the conversion on top of
-       it (rebuildPaper runs both in that order) — and the page
-       surfaces are refreshed as each one lands (the renders
-       above already ran without them, so processed pages
-       briefly show their original colours) */
-    newPages.forEach(function(pg){
-      if(!pg.paper && !pg.conv) return;
-      rebuildPaper(pg).then(function(){
-        if(isStripMode()) refreshStripConvPage(pg);
-        else if(pg === currentPage()) refreshConvDisplay(pg);
-      });
-    });
+    /* paper corrections and colour conversions: only the
+       current page's bitmap is rebuilt here — every other
+       processed page regenerates its own from its settings
+       when it comes into view (renderCurrentPage in single
+       view, updateStripWindow in the strip), so restoring a
+       long processed document no longer rebuilds every page
+       up front. The renders above already ran without the
+       bitmaps, so the current page briefly shows its
+       original colours until the rebuild lands. */
+    /* the saved sheet size becomes the default for sheets
+       created from now on, and the current page's selected
+       sheet — the one the size sliders were showing when the
+       work was saved — takes it back */
+    if(typeof st.sheetWidth === 'number' || typeof st.sheetHeight === 'number'){
+      if(typeof st.sheetWidth === 'number') sheetDefaultW = Math.max(15, Math.min(150, st.sheetWidth));
+      if(typeof st.sheetHeight === 'number') sheetDefaultH = Math.max(8, Math.min(150, st.sheetHeight));
+      var selSheet = getSelected();
+      if(selSheet){
+        selSheet.w = sheetDefaultW; selSheet.h = sheetDefaultH;
+        renderSheets();
+        syncSizeControls();
+      }
+    }
+    var restoredPage = currentPage();
+    if(restoredPage) ensureProcessedCanvas(restoredPage);
     applyZoom();
     updateDocHeader();
     setDrawer(false);
@@ -11018,8 +11689,14 @@
        document load: a cancelled confirmation or a failed
        load leaves the card up for another try */
     hideStartScreen();
-    document.getElementById('sessionInfo').textContent = '保存ファイルを読み込みました（全' + pages.length + 'ページ）。';
-    toast('保存ファイルを読み込みました（全' + pages.length + 'ページ）。続きから再開できます。');
+    var fromAutosave = (typeof sessionRestoreSource !== 'undefined' && sessionRestoreSource === 'autosave');
+    document.getElementById('sessionInfo').textContent = fromAutosave
+      ? '自動保存された作業を再開しました（全' + pages.length + 'ページ）。'
+      : '保存ファイルを読み込みました（全' + pages.length + 'ページ）。';
+    toast(fromAutosave
+      ? '前回の作業を再開しました（全' + pages.length + 'ページ）。'
+      : '保存ファイルを読み込みました（全' + pages.length + 'ページ）。続きから再開できます。');
+    sessionRestoreSource = 'file';
   }
   function loadSessionFile(file){
     if(!file || sessionBusy) return;
@@ -11037,11 +11714,7 @@
           setSessionBusy(false);
         }, function(err){
           setSessionBusy(false);
-          if(isMetadataStripError(err)){
-            toast('保存ファイル内の画像のメタデータを除去できなかったため、読み込みを中止しました。元のデータは保持していません。');
-          } else {
-            toast('保存ファイルの読み込みに失敗しました。');
-          }
+          toast('保存ファイルの読み込みに失敗しました。');
         });
       }, function(){
         setSessionBusy(false);
@@ -11065,14 +11738,479 @@
     if(f) loadSessionFile(f);
   });
 
+  /* ---------- work settings （作業系の設定） ----------
+     The one list of settings that belongs to the work itself:
+     the sheet (visibility, density, size, per-page saving),
+     the mark size, the green marker opacity, the pen
+     (thickness and colour), the display (mode, page gap,
+     vertical-writing layout) and the zoom. This exact list is
+     what a manual 作業ファイル stores, what the autosave
+     stores, and — minus the zoom, plus the theme MODE — what
+     a settings preset stores. Everything else (theme and the
+     テーマ / その他 preferences, the mark colour, the PDF
+     page range, the export target, the autosave switch and
+     the startup behaviour) is browser-side and lives in the
+     browser-preferences record instead. The sheet size is the
+     selected sheet's current size: it also becomes the
+     default size for sheets created after a restore / preset
+     application (sheetDefaultW / H). */
+  function collectWorkSettings(){
+    var s = getSelected();
+    return {
+      density: density,
+      markSizePct: markSizePct,
+      greenOpacity: greenOpacity,
+      penThickness: penThickness,
+      penColor: penColor,
+      displayMode: displayMode,
+      gapPct: Math.round(gapFrac * 100),
+      tategaki: tategaki,
+      sheetPerPage: sheetPerPage,
+      sheetsVisible: toggle.getAttribute('aria-checked') === 'true',
+      sheetWidth: s ? Math.round(s.w) : sheetDefaultW,
+      sheetHeight: s ? Math.round(s.h) : sheetDefaultH,
+      zoom: zoom
+    };
+  }
+  /* Apply a work-settings object to the live controls and
+     variables, through the same setters the settings view
+     uses. Used by the preset application at startup (the
+     session restore has its own older path in
+     applyRestoredSession). themeMode is honoured only when
+     opts.preset is set — and it is applied as the MODE the
+     user picked ('light' / 'dark' / 'system'), never as a
+     resolved appearance, so a preset saved while the mode
+     was システムの設定 keeps following the device instead
+     of pinning whichever appearance was showing that day. */
+  function applyWorkSettings(st, opts){
+    opts = opts || {};
+    if(!st || typeof st !== 'object') return;
+    if(typeof st.density === 'number'){
+      density = st.density;
+      document.getElementById('alphaRange').value = st.density;
+      document.getElementById('alphaOut').textContent = Math.round(st.density) + '%';
+    }
+    if(typeof st.markSizePct === 'number'){
+      markSizePct = st.markSizePct;
+      document.getElementById('markSizeRange').value = st.markSizePct;
+      document.getElementById('markSizeOut').textContent = Math.round(st.markSizePct) + '%';
+      renderMarks();
+    }
+    if(typeof st.greenOpacity === 'number'){
+      greenOpacity = st.greenOpacity;
+      document.getElementById('greenAlphaRange').value = st.greenOpacity;
+      document.getElementById('greenAlphaOut').textContent = Math.round(st.greenOpacity) + '%';
+      applyGreenOpacity();
+    }
+    if(typeof st.penThickness === 'number') penThickness = st.penThickness;
+    if(typeof st.penColor === 'string' && PEN_COLORS.indexOf(penInkOf(st.penColor)) >= 0) penColor = penInkOf(st.penColor);
+    if(typeof syncPenControls === 'function') syncPenControls();
+    if(typeof st.gapPct === 'number'){
+      gapFrac = st.gapPct / 100;
+      document.getElementById('gapRange').value = st.gapPct;
+      document.getElementById('gapOut').textContent = Math.round(st.gapPct) + '%';
+    }
+    var sheetsOn = st.sheetsVisible !== false;
+    toggle.setAttribute('aria-checked', String(sheetsOn));
+    document.body.classList.toggle('sheets-off', !sheetsOn);
+    if(typeof st.sheetPerPage === 'boolean' && st.sheetPerPage !== sheetPerPage) setSheetPerPage(st.sheetPerPage);
+    if(typeof st.sheetWidth === 'number' || typeof st.sheetHeight === 'number'){
+      if(typeof st.sheetWidth === 'number') sheetDefaultW = Math.max(15, Math.min(150, st.sheetWidth));
+      if(typeof st.sheetHeight === 'number') sheetDefaultH = Math.max(8, Math.min(150, st.sheetHeight));
+      var sel = getSelected();
+      if(sel){ sel.w = sheetDefaultW; sel.h = sheetDefaultH; }
+    }
+    setTategaki(st.tategaki === true);
+    if(opts.preset && (st.themeMode === 'light' || st.themeMode === 'dark' || st.themeMode === 'system')) setThemeMode(st.themeMode);
+    renderSheets();
+    syncSizeControls();
+    var targetMode = (st.displayMode === 'strip' || st.displayMode === 'vstrip') ? st.displayMode : 'single';
+    if(targetMode !== displayMode) setDisplayMode(targetMode);
+    else if(isStripMode()) refreshStripFull(true);
+    syncResetBtns();
+  }
+
+  /* ---------- settings preset （設定プリセット） ----------
+     One preset, browser-side (local storage), settings only —
+     never any document data. It is applied as the initial
+     values whenever the app opens in a fresh state (see
+     applyPresetOnStartup in init); resuming work — from a
+     file or from the autosave — applies the WORK's settings
+     instead, so the preset never overrides a resumed
+     document. The per-slider reset buttons are untouched by
+     all of this: they still return to the factory values in
+     the HTML, not to the preset. */
+  var PRESET_KEY = 'redsheet-preset-v1';
+  function fmtDateTime(iso){
+    if(!iso) return '';
+    var d = new Date(iso);
+    if(isNaN(d.getTime())) return '';
+    var mm = String(d.getMinutes());
+    if(mm.length < 2) mm = '0' + mm;
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + d.getHours() + ':' + mm;
+  }
+  function readPreset(){
+    try{
+      var p = JSON.parse(localStorage.getItem(PRESET_KEY) || 'null');
+      if(p && p.settings && typeof p.settings === 'object') return p;
+    }catch(e){}
+    return null;
+  }
+  function syncPresetUI(){
+    var p = readPreset();
+    var info = document.getElementById('presetInfo');
+    if(info){
+      info.textContent = p
+        ? 'プリセットが保存されています（' + fmtDateTime(p.savedAt) + '）。まっさらな状態で開いたときに、この設定が初期値として適用されます。'
+        : 'プリセットは保存されていません。';
+    }
+    var del = document.getElementById('presetDeleteBtn');
+    if(del) del.disabled = !p;
+  }
+  document.getElementById('presetSaveBtn').addEventListener('click', function(){
+    var settings = collectWorkSettings();
+    /* a preset holds no zoom (it is a starting look, not a
+       place in a document) — and the theme enters as the
+       picked MODE, so システムの設定 stays system-following */
+    delete settings.zoom;
+    settings.themeMode = themeMode;
+    try{
+      localStorage.setItem(PRESET_KEY, JSON.stringify({ version: 1, savedAt: new Date().toISOString(), settings: settings }));
+    }catch(e){
+      toast('プリセットを保存できませんでした。');
+      return;
+    }
+    syncPresetUI();
+    toast('現在の設定をプリセットとして保存しました。');
+  });
+  document.getElementById('presetDeleteBtn').addEventListener('click', function(){
+    if(!readPreset()){ toast('プリセットは保存されていません。'); return; }
+    askYesNo('保存したプリセットを消しますか？', function(){
+      try{ localStorage.removeItem(PRESET_KEY); }catch(e){}
+      syncPresetUI();
+      toast('プリセットを消しました。');
+    });
+  });
+  function applyPresetOnStartup(){
+    var p = readPreset();
+    if(p) applyWorkSettings(p.settings, { preset: true });
+    syncPresetUI();
+  }
+
+  /* ---------- autosave （自動保存・IndexedDB） ----------
+     The current work is kept in this browser's IndexedDB —
+     one slot, overwritten by the newest state — with exactly
+     the same contents as a manual 作業ファイル (the same
+     pages, the same work settings, the same open page and
+     zoom; the pan position is view state, not work, and is
+     not stored). The one difference is the encoding: source
+     files are stored as Blobs — the binary itself — instead
+     of base64 text, so nothing inflates by a third on its
+     way in. restoreSession accepts both shapes, so an
+     autosave record and a parsed session file restore
+     through the very same path.
+     Saving is change-driven: a light signature of the work
+     (page data + settings + counters, no file bytes) is
+     rebuilt every couple of seconds and compared with the
+     last saved one, and a save runs only when it differs —
+     which lands the save a second or two after the work
+     settles, and never while nothing changed. As a backstop
+     the same save is attempted when the page goes hidden
+     (visibilitychange) and when it is being unloaded
+     (pagehide). Where IndexedDB is unavailable the whole
+     mechanism switches itself off and the rest of the app is
+     untouched. */
+  var autosaveEnabled = true;
+  var startupBehavior = 'confirm'; // 'confirm' | 'auto'
+  var applyingPrefs = false;
+  var sessionRestoreSource = 'file';
+  var AUTOSAVE_DB = 'redsheet-autosave-v1';
+  var AUTOSAVE_STORE = 'slot';
+  var AUTOSAVE_KEY = 'current';
+  var autosaveSupported = (typeof window !== 'undefined' && !!window.indexedDB);
+  var autosaveDbPromise = null;
+  var autosaveExists = false;
+  var autosaveSavedAt = null;
+  var lastAutosaveSig = null;
+  var autosaveSaving = false;
+  function autosaveOpenDb(){
+    if(!autosaveSupported) return Promise.reject(new Error('noidb'));
+    if(autosaveDbPromise) return autosaveDbPromise;
+    autosaveDbPromise = new Promise(function(resolve, reject){
+      var req = null;
+      try{ req = indexedDB.open(AUTOSAVE_DB, 1); }
+      catch(e){ autosaveSupported = false; reject(e); return; }
+      req.onupgradeneeded = function(){
+        try{ req.result.createObjectStore(AUTOSAVE_STORE); }catch(e){}
+      };
+      req.onsuccess = function(){ resolve(req.result); };
+      req.onerror = function(){ autosaveSupported = false; reject(req.error || new Error('idb')); };
+      req.onblocked = function(){ reject(new Error('blocked')); };
+    });
+    autosaveDbPromise.then(null, function(){ autosaveDbPromise = null; });
+    return autosaveDbPromise;
+  }
+  function autosaveIdbGet(){
+    return autosaveOpenDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var rq = db.transaction(AUTOSAVE_STORE, 'readonly').objectStore(AUTOSAVE_STORE).get(AUTOSAVE_KEY);
+        rq.onsuccess = function(){ resolve(rq.result || null); };
+        rq.onerror = function(){ reject(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  function autosaveIdbPut(rec){
+    return autosaveOpenDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var rq = db.transaction(AUTOSAVE_STORE, 'readwrite').objectStore(AUTOSAVE_STORE).put(rec, AUTOSAVE_KEY);
+        rq.onsuccess = function(){ resolve(); };
+        rq.onerror = function(){ reject(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  function autosaveIdbDelete(){
+    return autosaveOpenDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var rq = db.transaction(AUTOSAVE_STORE, 'readwrite').objectStore(AUTOSAVE_STORE).delete(AUTOSAVE_KEY);
+        rq.onsuccess = function(){ resolve(); };
+        rq.onerror = function(){ reject(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  /* The light snapshot both the signature and the saved
+     record are built from: page data and settings only — the
+     source files enter through `entries` (their bytes are
+     resolved to Blobs only when a save actually runs). */
+  function buildLightSnapshot(){
+    var entries = collectSessionEntries();
+    var snap = {
+      currentPageIdx: currentPageIdx,
+      counters: { nextId: nextId, nextMarkId: nextMarkId, nextGreenId: nextGreenId, nextPenId: nextPenId },
+      settings: collectWorkSettings(),
+      sharedSheets: sharedSheets ? cloneSheets(sharedSheets) : null,
+      sharedSelectedId: (sharedSelectedId != null ? sharedSelectedId : null),
+      pages: buildSessionPages(),
+      files: entries.map(function(en){ return { id: en.id, kind: en.kind, name: en.name, mime: en.mime }; })
+    };
+    clearSessTags();
+    return { snap: snap, entries: entries };
+  }
+  function currentAutosaveSig(){
+    try{ return JSON.stringify(buildLightSnapshot().snap); }catch(e){ return null; }
+  }
+  /* The untouched sample is not work yet: it is never
+     autosaved (so a stored previous session is not
+     overwritten just by opening the app), until the reader
+     actually puts something on it. */
+  function hasAutosavableWork(){
+    if(!pages.length) return false;
+    if(!isSampleDoc()) return true;
+    return pages.some(function(pg){
+      return (pg.marks && pg.marks.length) || (pg.greens && pg.greens.length) || (pg.pens && pg.pens.length);
+    });
+  }
+  function doAutosaveNow(){
+    if(!autosaveEnabled || !autosaveSupported || autosaveSaving) return Promise.resolve(false);
+    if(!hasAutosavableWork()) return Promise.resolve(false);
+    var built = null, sig = null;
+    try{
+      built = buildLightSnapshot();
+      sig = JSON.stringify(built.snap);
+    }catch(e){ return Promise.resolve(false); }
+    if(sig === lastAutosaveSig) return Promise.resolve(false);
+    autosaveSaving = true;
+    var fileRecs = [];
+    var blobFailed = false;
+    var chain = Promise.resolve();
+    built.entries.forEach(function(en){
+      chain = chain.then(function(){
+        return sessionEntryBlob(en).then(function(blob){
+          fileRecs.push({ id: en.id, kind: en.kind, name: en.name, mime: (blob && blob.type) || en.mime, blob: blob });
+        }, function(){ blobFailed = true; });
+      });
+    });
+    return chain.then(function(){
+      if(blobFailed) return false;
+      var rec = {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        currentPageIdx: built.snap.currentPageIdx,
+        counters: built.snap.counters,
+        settings: built.snap.settings,
+        sharedSheets: built.snap.sharedSheets,
+        sharedSelectedId: built.snap.sharedSelectedId,
+        pages: built.snap.pages,
+        files: fileRecs
+      };
+      return autosaveIdbPut(rec).then(function(){
+        lastAutosaveSig = sig;
+        autosaveExists = true;
+        autosaveSavedAt = rec.savedAt;
+        syncAutosaveUI();
+        return true;
+      });
+    }).catch(function(){
+      return false;
+    }).then(function(done){
+      autosaveSaving = false;
+      return done;
+    });
+  }
+  /* the change watcher: rebuilding the signature is cheap
+     (no file bytes), so a two-second beat both notices edits
+     and lands the save within a couple of seconds of the
+     work settling */
+  setInterval(function(){ doAutosaveNow(); }, 2000);
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden) doAutosaveNow();
+  });
+  window.addEventListener('pagehide', function(){ doAutosaveNow(); });
+  function syncAutosaveUI(){
+    var tgl = document.getElementById('autosaveToggle');
+    if(tgl) tgl.setAttribute('aria-checked', String(autosaveEnabled));
+    document.querySelectorAll('[data-startup-opt]').forEach(function(b){
+      var on = b.getAttribute('data-startup-opt') === startupBehavior;
+      b.classList.toggle('sel', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    var info = document.getElementById('autosaveInfo');
+    if(info){
+      if(!autosaveSupported) info.textContent = 'このブラウザでは自動保存が使えないため、自動保存は無効になっています。';
+      else if(autosaveExists) info.textContent = '自動保存された作業があります（' + fmtDateTime(autosaveSavedAt) + '）。';
+      else info.textContent = '自動保存された作業はまだありません。';
+    }
+    var res = document.getElementById('autosaveResumeBtn');
+    if(res) res.disabled = !(autosaveExists && autosaveSupported);
+    var del = document.getElementById('autosaveDeleteBtn');
+    if(del) del.disabled = !autosaveExists;
+    var sb = document.getElementById('startAutosaveBtn');
+    if(sb) sb.hidden = !(autosaveExists && autosaveSupported);
+    var sn = document.getElementById('startAutosaveNote');
+    if(sn){
+      sn.hidden = !(autosaveExists && autosaveSupported);
+      if(autosaveExists) sn.textContent = '前回の作業が自動保存されています（' + fmtDateTime(autosaveSavedAt) + '）。';
+    }
+  }
+  document.getElementById('autosaveToggle').addEventListener('click', function(){
+    autosaveEnabled = !(this.getAttribute('aria-checked') === 'true');
+    saveBrowserPrefs();
+    syncAutosaveUI();
+    if(autosaveEnabled){
+      lastAutosaveSig = null; // turning it on saves the work as it stands now
+      doAutosaveNow();
+      toast('自動保存をオンにしました。');
+    } else {
+      toast('自動保存をオフにしました。');
+    }
+  });
+  document.querySelectorAll('[data-startup-opt]').forEach(function(b){
+    b.addEventListener('click', function(){
+      startupBehavior = b.getAttribute('data-startup-opt') === 'auto' ? 'auto' : 'confirm';
+      saveBrowserPrefs();
+      syncAutosaveUI();
+    });
+  });
+  document.getElementById('exportTarget').addEventListener('change', function(){
+    /* the export target is a browser-side value (the last
+       choice made), so it persists here and never enters a
+       work file */
+    saveBrowserPrefs();
+  });
+  function doResumeAutosave(){
+    autosaveIdbGet().then(function(rec){
+      if(!rec || !Array.isArray(rec.pages) || !rec.pages.length){
+        autosaveExists = false;
+        autosaveSavedAt = null;
+        syncAutosaveUI();
+        toast('自動保存された作業がありません。');
+        return;
+      }
+      sessionRestoreSource = 'autosave';
+      restoreSession(rec).then(function(){
+        lastAutosaveSig = currentAutosaveSig();
+      }, function(){
+        sessionRestoreSource = 'file';
+        toast('自動保存された作業の読み込みに失敗しました。');
+      });
+    }, function(){
+      toast('自動保存された作業の読み込みに失敗しました。');
+    });
+  }
+  function resumeAutosave(){
+    if(!autosaveSupported){ toast('このブラウザでは自動保存が使えません。'); return; }
+    /* replacing real work asks first, exactly like opening a
+       saved file; the untouched sample resumes straight away */
+    var hasWork = !isSampleDoc() || pages.some(function(pg){
+      return (pg.marks && pg.marks.length) || (pg.greens && pg.greens.length) || (pg.pens && pg.pens.length);
+    });
+    if(hasWork){
+      askYesNo('自動保存された作業を開くと、今の作業は置き換わります。よろしいですか？', doResumeAutosave, { noText: 'キャンセル' });
+    } else {
+      doResumeAutosave();
+    }
+  }
+  document.getElementById('autosaveResumeBtn').addEventListener('click', resumeAutosave);
+  document.getElementById('startAutosaveBtn').addEventListener('click', resumeAutosave);
+  document.getElementById('autosaveDeleteBtn').addEventListener('click', function(){
+    if(!autosaveExists){ toast('自動保存された作業がありません。'); return; }
+    askYesNo('自動保存された作業を消しますか？', function(){
+      autosaveIdbDelete().then(function(){
+        autosaveExists = false;
+        autosaveSavedAt = null;
+        /* the work on screen is untouched; parking its
+           signature keeps the watcher from saving it straight
+           back — only the NEXT change is saved again */
+        lastAutosaveSig = currentAutosaveSig();
+        syncAutosaveUI();
+        toast('自動保存データを消しました。');
+      }, function(){
+        toast('自動保存データを消せませんでした。');
+      });
+    });
+  });
+  /* Startup: if an autosaved work is waiting, either offer it
+     on the start card (the default — the reader taps
+     「前回の作業を再開する」 there) or, when the startup
+     setting says 自動で開く, restore it straight away. The
+     preset has already been applied as the fresh state's
+     initial values by then; a restore simply overwrites
+     those with the work's own settings, as specified. */
+  function checkAutosaveOnStartup(){
+    syncAutosaveUI();
+    if(!autosaveSupported) return;
+    autosaveIdbGet().then(function(rec){
+      if(rec && Array.isArray(rec.pages) && rec.pages.length){
+        autosaveExists = true;
+        autosaveSavedAt = rec.savedAt || null;
+        syncAutosaveUI();
+        if(startupBehavior === 'auto'){
+          sessionRestoreSource = 'autosave';
+          restoreSession(rec).then(function(){
+            lastAutosaveSig = currentAutosaveSig();
+          }, function(){
+            sessionRestoreSource = 'file';
+          });
+        }
+      } else {
+        autosaveExists = false;
+        autosaveSavedAt = null;
+        lastAutosaveSig = currentAutosaveSig();
+        syncAutosaveUI();
+      }
+    }, function(){
+      autosaveSupported = false;
+      syncAutosaveUI();
+    });
+  }
+
   /* ---------- per-slider reset buttons ----------
      Every slider in 設定 carries a small round button beside
      its value readout (the 〇 next to the %). Tapping it puts
      just that one slider back to its initial value — the
      value in its HTML value attribute, read back through
-     defaultValue — and fires the slider's own 'input' event,
-     so the change applies through exactly the same path as
-     dragging the slider there by hand (sheet size, density,
+     defaultValue — and fires the slider's own 'input' and
+     'change' events, so the change applies through exactly
+     the same path as dragging the slider there by hand (sheet size, density,
      page gap, mark size / colour, opacities,
      pen thickness, warmth, button opacity — all of them).
      While a slider sits away from its initial value its
@@ -11102,6 +12240,12 @@
       if(input.value !== input.defaultValue){
         input.value = input.defaultValue;
         input.dispatchEvent(new Event('input', { bubbles: true }));
+        /* a real drag ends with 'change' as well as 'input',
+           and the commit-on-release handlers hang off it —
+           the paper correction's full-size rebuild above all:
+           firing only 'input' would leave that slider's page
+           showing its drag-time preview build for good */
+        input.dispatchEvent(new Event('change', { bubbles: true }));
       }
       syncResetBtns();
     });
@@ -11112,6 +12256,10 @@
   syncResetBtns();
 
   /* ---------- init ---------- */
+  /* the browser-saved テーマ / その他 preferences land first,
+     so the apply* calls below (and the first render) already
+     see this device's own look */
+  applyBrowserPrefs();
   applyTheme();
   applyGreenOpacity();
   applyBtnOpacity();
@@ -11121,7 +12269,12 @@
   /* no addSheet() here any more: the sample page carries its own
      default sheet (see makeSamplePage), which renderCurrentPage
      has already put on stage */
+  /* a saved preset becomes the fresh state's initial values;
+     an autosaved work, when it is restored (automatically or
+     from the start card), overwrites them with its own */
+  applyPresetOnStartup();
   applyZoom();
+  checkAutosaveOnStartup();
 })();
 </script>
 </body>
