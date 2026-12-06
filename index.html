@@ -26,16 +26,17 @@
   }catch(e){}
   document.documentElement.setAttribute('data-theme',
     initialTheme || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'));
-  /* Same first-paint trick for the start card: when the startup
-     setting is 「自動で開く」, the start card must not flash on
-     screen while the autosaved work is being checked and
-     restored. Flag that on <html> before anything paints; the
-     CSS below keeps the card hidden behind a plain backdrop
-     until the main script's startup check either restores the
-     work (the card never appears at all) or finds nothing to
-     restore / fails (the flag comes off and the card shows
-     normally). See clearStartupAutoPending and
-     checkAutosaveOnStartup in the main script. */
+  /* Same first-paint trick for the startup screen: when the
+     startup setting is 「自動で開く」, the library page (the
+     app's first screen now) must not flash on screen while
+     the autosaved work is being checked and restored. Flag
+     that on <html> before anything paints; the CSS below
+     keeps the page's contents hidden behind its plain
+     background until the main script's startup check either
+     restores the work (the page never appears at all) or
+     finds nothing to restore / fails (the flag comes off and
+     the page shows normally). See clearStartupAutoPending
+     and checkAutosaveOnStartup in the main script. */
   if(storedPrefs && storedPrefs.startupBehavior === 'auto'){
     document.documentElement.setAttribute('data-startup-auto', 'pending');
   }
@@ -1167,18 +1168,25 @@
   .drive-empty{font-size:12.5px;color:var(--ink-2);margin:10px 0 0;line-height:1.6}
 
   /* ---------- library page （ライブラリ：本棚の全画面ページ） ----------
-     A full-screen page of its own (not a drawer view), opened
-     from the menu's 「ライブラリ」 entry or the start card's
-     「ライブラリを開く」 button. Two shelves — Googleドライブ
-     and この端末 — switch under the header's tab row; each is a
-     grid of book-like covers. A cover prefers the file's
-     thumbnail (Drive's thumbnailLink on the drive shelf, a
-     locally rendered first page / picture on the device
-     shelf); a file without one gets a placeholder cover
-     carrying its name. z 56 puts the page above the drawer
-     (41) and the start screen (52) it is opened from, and
-     below the toast (60) and the confirmation dialog (65)
-     its delete prompts use. */
+     A full-screen page of its own (not a drawer view), and
+     the app's first screen: it is plain visible HTML from
+     the moment the page loads, on its 「開く」 tab — the old
+     start card's contents (ファイルを開く / 作業の再開 /
+     ページ範囲 / サンプル) laid out full-screen. Three tabs
+     switch under the header: 「開く」, then the two shelves
+     — Googleドライブ and この端末 — each a grid of book-like
+     covers. A cover prefers the file's saved thumbnail
+     (Drive's thumbnailLink on the drive shelf, a locally
+     rendered first page / picture on the device shelf); a
+     file without one gets a placeholder cover carrying its
+     name. Covers are cached and the grids are NOT rebuilt
+     while nothing has changed (see the library section in
+     the script), so reopening the page never makes the
+     thumbnails flicker; the 更新 button is the one place
+     that re-fetches them. z 56 puts the page above the
+     drawer (41) and the floating controls (30), and below
+     the toast (60) and the confirmation dialog (65) its
+     delete prompts use. */
   .library-page{
     position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;height:100svh;
     background:var(--bg);z-index:56;
@@ -1198,12 +1206,26 @@
     font-size:12.5px;font-weight:700;line-height:1.2;
   }
   .library-refresh:active{background:var(--panel-2)}
+  .library-refresh[hidden]{display:none}
   .library-close{
     width:38px;height:38px;border:0;background:transparent;box-shadow:none;flex:none;
     color:var(--ink);font-size:19px;font-weight:800;line-height:1;padding:0;
     display:inline-flex;align-items:center;justify-content:center;
   }
   .library-close:active{color:var(--ink-2)}
+  .library-close[hidden]{display:none}
+  /* 「自動で開く」 startup pending (see the head script):
+     while the autosave check / restore is still in flight,
+     the library page shows as a plain sheet of the app
+     background — its head, tabs and body stay invisible —
+     so the first thing the reader sees is the restored work
+     itself, never the page flashing up and vanishing again.
+     No animation or spinner here: the screen simply stays
+     blank for the moment the restore takes. The flag comes
+     off (clearStartupAutoPending) the moment the check
+     settles without a restore, and the page then appears
+     exactly as it does on a normal launch. */
+  html[data-startup-auto="pending"] .library-page>*{visibility:hidden}
   .library-tabs{
     display:flex;gap:4px;flex:none;margin:12px 14px 0;padding:4px;
     background:var(--panel-2);border-radius:12px;
@@ -1220,14 +1242,23 @@
   .library-inner{max-width:1080px;margin:0 auto}
   .lib-status{font-size:12px;color:var(--ink-2);margin:0 0 12px;min-height:1em}
   .lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:18px 12px}
-  .lib-card{display:flex;flex-direction:column;min-width:0}
+  .lib-card{display:flex;flex-direction:column;min-width:0;position:relative}
+  .lib-card.menu-open{z-index:6}
   .lib-cover{
     position:relative;display:block;width:100%;aspect-ratio:3/4;padding:0;
     border:1px solid var(--line);border-radius:8px;overflow:hidden;
     background:var(--panel-2);box-shadow:0 3px 8px rgba(20,10,30,.12);
   }
   .lib-cover:active{filter:brightness(.94)}
-  .lib-cover img{width:100%;height:100%;object-fit:cover;display:block}
+  /* the cover image is absolutely positioned inside the
+     fixed 3/4 frame, over the named placeholder that is
+     always rendered underneath it: the frame's size never
+     depends on the image, so a cover that is still loading
+     (or one that fails and is removed) can neither resize
+     the card nor flash an empty box — the placeholder shows
+     through until the image paints, at exactly the same
+     size */
+  .lib-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
   .lib-cover-ph{
     position:absolute;inset:0;display:flex;flex-direction:column;
     align-items:center;justify-content:center;padding:14px 8px 10px;
@@ -1247,14 +1278,35 @@
     display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all;
   }
   .lib-meta{font-size:10.5px;color:var(--ink-2);padding:2px 2px 0;line-height:1.4;min-height:1em}
-  .lib-acts{display:flex;gap:5px;margin-top:6px}
-  .lib-act{
-    flex:1;min-height:1.9rem;padding:3px 4px;border-radius:8px;
+  /* the 「…」 button on each card's top-right corner and the
+     small menu it opens （名前変更 / 表紙変更 / 削除）: the
+     menu is anchored to the card, right-aligned under the
+     button, and the card lifts above its neighbours while
+     its menu is open so the menu is never painted over by
+     the next row */
+  .lib-menu-btn{
+    position:absolute;top:6px;right:6px;z-index:3;
+    width:30px;height:30px;min-height:0;border-radius:50%;padding:0;
     border:1px solid var(--line);background:var(--panel);color:var(--ink);
-    font-size:11px;font-weight:700;line-height:1.2;
+    font-size:15px;font-weight:800;line-height:1;
+    display:inline-flex;align-items:center;justify-content:center;
+    box-shadow:0 1px 4px rgba(20,10,30,.18);
   }
-  .lib-act:active{background:var(--panel-2)}
-  .lib-act.danger{color:var(--red)}
+  .lib-menu-btn:active{background:var(--panel-2)}
+  .lib-menu{
+    position:absolute;top:42px;right:6px;z-index:4;min-width:136px;
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    box-shadow:var(--shadow);padding:4px;
+    display:flex;flex-direction:column;
+  }
+  .lib-menu[hidden]{display:none}
+  .lib-menu button{
+    border:0;background:transparent;color:var(--ink);text-align:left;
+    font-size:13px;font-weight:700;padding:9px 10px;border-radius:7px;
+    min-height:2.2rem;line-height:1.2;
+  }
+  .lib-menu button:active{background:var(--panel-2)}
+  .lib-menu button.danger{color:var(--red)}
   .lib-empty{font-size:12.5px;color:var(--ink-2);line-height:1.6;margin:6px 0 0}
   .lib-empty[hidden]{display:none}
   .lib-note{text-align:center;padding:36px 12px 12px}
@@ -1262,12 +1314,16 @@
   .lib-note p{font-size:13px;color:var(--ink-2);line-height:1.7;margin:0 auto 16px;max-width:420px}
   .lib-note .btn{justify-content:center;min-width:min(260px,80%)}
   .lib-note .lib-note-sub{margin:14px auto 0}
-  .lib-rename-input{
-    width:100%;font-size:13px;font-weight:700;color:var(--ink);
-    background:var(--panel);border:1px solid var(--line);border-radius:8px;
-    padding:7px 9px;min-height:2rem;
+  /* the Googleドライブ connect box at the top of the
+     「開く」 tab: status line plus 連携 / 連携解除, kept in
+     step with the drive shelf's own bar by syncLibOpenDrive */
+  .lib-open-drive{
+    margin:0 0 18px;padding:12px;border:1px solid var(--line);
+    border-radius:12px;background:var(--panel);
   }
-  .lib-rename-row{display:flex;gap:5px;margin-top:6px}
+  .lib-open-drive-status{font-size:12.5px;color:var(--ink-2);line-height:1.6;margin:0 0 10px}
+  .lib-open-drive .btn{width:100%;justify-content:center}
+  .lib-open-drive [hidden]{display:none !important}
   .lib-drive-bar{margin:0 0 14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
   .lib-drive-bar[hidden]{display:none}
   .lib-drive-status{font-size:12.5px;color:var(--ink-2);line-height:1.6;margin:0 0 10px}
@@ -1276,7 +1332,6 @@
   .lib-resume-wrap[hidden]{display:none}
   .lib-resume-btn{width:100%;justify-content:center}
   .lib-resume-meta{font-size:11.5px;color:var(--ink-2);margin:6px 2px 0;line-height:1.5}
-  .start-library-btn{width:100%;justify-content:center;margin-top:12px}
 
   .grid{display:grid;grid-template-columns:1fr;gap:12px}
   .ctl label{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:2px}
@@ -1504,8 +1559,8 @@
   .confirm-box{
     background:var(--bg);border-radius:18px;box-shadow:var(--shadow);
     width:min(360px,94vw);
-    /* centred like the start card, so no safe-area inset in
-       the padding either (see .start-card) */
+    /* a centred dialog box, so no safe-area inset in
+       the padding either */
     padding:20px 18px;
     /* only the box moves: it starts slightly low and rises
        into place when the backdrop gains .show */
@@ -1531,6 +1586,38 @@
     text-align:center;
   }
   .confirm-range .confirm-range-sep{font-weight:800;color:var(--ink-2);flex:none}
+
+  /* ---------- rename dialog （ライブラリの名前変更） ----------
+     A centred popup in the confirmation dialog's shape
+     (same backdrop treatment, one z step above it so it can
+     sit over anything the confirm dialog can), holding one
+     text field and 保存 / キャンセル. Validation problems
+     (使えない文字 / 同じ名前) are reported on the error line
+     inside the box, in place, and the dialog stays open —
+     the toast (z 60) would sit under this backdrop (z 66)
+     and could not be read. */
+  .rename-backdrop{
+    position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;height:100svh;
+    background:rgba(15,10,20,.5);z-index:66;
+    display:flex;align-items:center;justify-content:center;padding:18px;
+    touch-action:none;
+  }
+  .rename-backdrop[hidden]{display:none}
+  .rename-box{
+    background:var(--bg);border-radius:18px;box-shadow:var(--shadow);
+    width:min(360px,94vw);padding:20px 18px;
+  }
+  .rename-title{font-size:15px;font-weight:800;margin:0 0 12px}
+  .rename-input{
+    width:100%;font-size:16px;font-weight:700;color:var(--ink);
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:10px 12px;min-height:2.6rem;font-family:inherit;
+    -webkit-user-select:text;user-select:text;
+  }
+  .rename-error{font-size:12.5px;font-weight:700;color:var(--red);line-height:1.6;margin:10px 0 0}
+  .rename-error[hidden]{display:none}
+  .rename-btns{display:flex;gap:8px;margin-top:16px}
+  .rename-btns .btn{flex:1;justify-content:center}
 
   /* ---------- long-press radial menu （シートの追加・削除・固定・濃さ） ----------
      Holding a finger (or the mouse) on the document — anywhere
@@ -1829,74 +1916,33 @@
   .pick-bar [hidden]{display:none !important}
   .pick-tol{flex:1 1 100%}
 
-  /* ---------- start screen （起動時のファイル選択カード） ----------
-     The first thing on screen when the page loads: a dim
-     full-screen backdrop with one centred card holding the
-     same choices the drawer's ファイル view offers — the
-     「PDF・画像を開く」 button (a label for the same
+  /* ---------- 「開く」 tab （ライブラリの最初のタブ） ----------
+     The library page's first tab carries what the old start
+     card held, laid out full-screen in a centred column:
+     the same choices the drawer's ファイル view offers —
+     the 「PDF・画像を開く」 button (a label for the same
      #fileInput, so the pick flows through the exact same
-     handleFiles path), the PDF page-range picker (a mirror
-     of the drawer's, writing into the same range state) and
-     「サンプルで試す」. Picking a file does NOT close it by
-     itself: the card goes away only once a document has
-     actually loaded (see hideStartScreen, called from
-     loadFiles) or the sample button is tapped, so a cancelled
-     picker, a failed load or a declined 30-page confirmation
-     leaves the card up for another try. Files can also be
-     dropped onto the backdrop, like onto the stage. The
-     backdrop sizes itself with 100svh for the same iPhone
-     reason as the confirmation dialog's backdrop, and sits
-     above the floating controls (z 30) and the drawer
-     (z 41), below the toast (z 60) and the confirmation
-     dialog (z 65) — the 30-page question must be able to
-     appear over it. */
-  .start-backdrop{
-    position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;height:100svh;
-    background:rgba(15,10,20,.5);z-index:52;
-    display:flex;align-items:center;justify-content:center;padding:18px;
-    touch-action:none;
-  }
-  .start-backdrop[hidden]{display:none}
-  /* 「自動で開く」 startup pending (see the head script): while
-     the autosave check / restore is still in flight, the
-     backdrop shows as a plain sheet of the app background and
-     the card stays hidden, so the first thing the reader sees
-     is the restored work itself — never the card flashing up
-     and vanishing again. No animation or spinner here: the
-     screen simply stays blank for the moment the restore
-     takes. The flag comes off (clearStartupAutoPending) the
-     moment the check settles without a restore, and the card
-     then appears exactly as it does on a normal launch. */
-  html[data-startup-auto="pending"] .start-backdrop{background:var(--bg)}
-  html[data-startup-auto="pending"] .start-card{visibility:hidden;animation:none}
-  .start-card{
-    background:var(--panel);border:1px solid var(--line);border-radius:18px;
-    box-shadow:var(--shadow);
-    width:min(400px,94vw);max-height:88vh;max-height:88dvh;overflow-y:auto;
-    /* plain padding on every side: the card is centred in its
-       backdrop, never docked to the screen edge, so folding
-       env(safe-area-inset-bottom) into the bottom padding only
-       inflated it — inside the app webview that inset is the
-       shell's whole bottom-bar height (~83px), which showed up
-       as a tall band of dead white space under the buttons */
-    padding:20px 18px;
-    animation:startPop .25s ease;
-  }
-  @keyframes startPop{
-    from{opacity:0;transform:translateY(14px) scale(.98)}
-    to{opacity:1;transform:none}
-  }
-  @media (prefers-reduced-motion: reduce){
-    .start-card{animation:none}
-  }
-  .start-card h2{font-size:17px;margin:0 0 4px;font-weight:800}
-  .start-card .hint{font-size:12.5px;color:var(--ink-2);margin:0 0 14px;line-height:1.6}
+     handleFiles path), 「前回の作業を再開する」 (shown only
+     while an autosave waits), 「ファイルから作業を再開する」
+     (a label for the session view's #sessionFileInput), the
+     PDF page-range picker (a mirror of the drawer's, writing
+     into the same range state) and 「サンプルで試す」.
+     Picking a file does NOT leave the tab by itself: the
+     library page goes away only once a document has actually
+     loaded (see hideStartScreen, called from loadFiles) or
+     the sample button is tapped, so a cancelled picker, a
+     failed load or a declined 30-page confirmation leaves
+     the tab up for another try. Files can also be dropped
+     onto the library page, like onto the stage. */
+  .lib-open{max-width:560px;margin:0 auto;padding:10px 2px 0}
+  .lib-open h3{font-size:17px;margin:0 0 4px;font-weight:800}
+  .lib-open .hint{font-size:12.5px;color:var(--ink-2);margin:0 0 14px;line-height:1.6}
+  .lib-open [hidden]{display:none !important}
   .start-open-btn{width:100%;justify-content:center}
   .start-resume-btn{width:100%;justify-content:center;margin-top:12px;background:var(--green);border-color:var(--green);color:#fff}
   .start-resume-btn:active{filter:brightness(.92)}
   .start-autosave-btn{width:100%;justify-content:center;margin-top:12px;background:var(--green);border-color:var(--green);color:#fff}
   .start-autosave-btn:active{filter:brightness(.92)}
-  .start-card [hidden]{display:none !important}
   .start-autosave-note{font-size:12.5px;color:var(--ink-2);margin:8px 0 0;line-height:1.6;text-align:center}
   .start-sample-btn{width:100%;justify-content:center;margin-top:12px}
 
@@ -2044,83 +2090,94 @@
   </div>
 </div>
 
-<!-- ===== start screen （起動時のファイル選択カード） =====
-     Shown on top of everything when the page loads. The
-     「PDF・画像を開く」 button is a label for the drawer's
-     #fileInput, so choosing files here runs through exactly
-     the same loading path as choosing them from the menu;
-     the page-range picker below it mirrors the drawer's own
-     picker (the script keeps the two in step). Directly
-     below the 「PDF・画像を開く」 button, 「ファイルから作業を再開する」 is a label for the
-     session view's #sessionFileInput, so picking a saved
-     file here runs through the same loadSessionFile path as
-     choosing it from the menu. The card
-     closes once a document actually loads, once a saved
-     file has been restored, or when
-     「サンプルで試す」 is tapped. -->
-<div class="start-backdrop" id="startBackdrop">
-  <div class="start-card" role="dialog" aria-modal="true" aria-labelledby="startTitle">
-    <h2 id="startTitle">ファイルを開く</h2>
-    <p class="hint">教科書やプリントのPDF・画像を開いて、赤シートで答えを隠して覚えられます。</p>
-    <label class="btn primary file-label start-open-btn" for="fileInput" role="button" tabindex="0">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-      PDF・画像を開く
-    </label>
-    <button class="btn start-autosave-btn" id="startAutosaveBtn" type="button" hidden>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
-      前回の作業を再開する
-    </button>
-    <p class="start-autosave-note" id="startAutosaveNote" hidden></p>
-    <label class="btn file-label start-resume-btn" for="sessionFileInput" role="button" tabindex="0">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
-      ファイルから作業を再開する
-    </label>
-    <div class="pdf-range" id="startPdfRangeBox">
-      <div class="pdf-range-head">
-        <span class="pdf-range-title">読み込むページ（PDF）</span>
-        <button class="btn pdf-all-btn sel" type="button" id="startPdfAllBtn" aria-pressed="true">すべてのページ</button>
-      </div>
-      <div class="pdf-range-inputs">
-        <label><input type="number" id="startPdfFrom" min="1" step="1" value="1" inputmode="numeric" disabled aria-label="読み込む開始ページ" /> ページから</label>
-        <span class="pdf-range-sep" aria-hidden="true">〜</span>
-        <label><input type="number" id="startPdfTo" min="1" step="1" placeholder="最後" inputmode="numeric" disabled aria-label="読み込む終了ページ" /> ページまで</label>
-      </div>
-    </div>
-    <button class="btn start-sample-btn" id="startSampleBtn" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 5h16M4 10h10M4 15h16M4 20h7"/></svg>
-      サンプルで試す
-    </button>
-    <button class="btn start-library-btn" id="startLibraryBtn" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-      ライブラリを開く
-    </button>
-  </div>
-</div>
-
 <!-- ===== library page （ライブラリ：本棚の全画面ページ） =====
-     Two shelves under one header: 「Googleドライブ」 (the
-     redsheet-web folder's files, cover thumbnails from the
-     Drive API) and 「この端末」 (copies of opened files kept
-     in IndexedDB on this device, openable offline). A card
-     tap opens the file; each card also carries 名前変更,
-     表紙変更 and 削除. While Drive is unlinked, the drive
-     shelf shows a 連携 prompt in place of the grid; while
-     linked it carries the connection status and 連携解除 —
-     the drawer's old Googleドライブ view is gone, and this
-     shelf is where Drive lives now. -->
-<div class="library-page" id="libraryPage" hidden role="dialog" aria-modal="true" aria-label="ライブラリ">
+     The app's first screen: this page is on screen from the
+     moment the page loads, on its 「開く」 tab. Three tabs
+     under one header, left to right: 「開く」 (the old start
+     card's contents, full-screen: the 「PDF・画像を開く」
+     button — a label for the drawer's #fileInput, so choosing
+     files here runs through exactly the same loading path as
+     choosing them from the menu — 「前回の作業を再開する」,
+     「ファイルから作業を再開する」 — a label for the session
+     view's #sessionFileInput, so picking a saved file here
+     runs through the same loadSessionFile path — the PDF
+     page-range picker, which mirrors the drawer's own picker
+     (the script keeps the two in step), and 「サンプルで試す」),
+     「Googleドライブ」 (the redsheet-web folder's files, cover
+     thumbnails from the Drive API) and 「この端末」 (copies of
+     opened files kept in IndexedDB on this device, openable
+     offline). A shelf card tap opens the file; each card's
+     「…」 menu (top-right corner) carries 名前変更 (in the
+     centred rename dialog), 表紙変更 and 削除. While Drive is
+     unlinked, the drive shelf shows a 連携 prompt in place of
+     the grid; while linked it carries the connection status
+     and 連携解除 — the drawer's old Googleドライブ view is
+     gone, and this shelf is where Drive lives now.
+     The page leaves the screen once a document actually
+     loads, once a saved file has been restored, or when
+     「サンプルで試す」 is tapped (see hideStartScreen); while
+     it is serving as the first screen its ✕ stays hidden —
+     there is no work screen behind it to go back to yet —
+     and closing a work session later returns here, to the
+     「開く」 tab. Opened from the menu mid-work instead, the
+     page starts on the Googleドライブ tab and its ✕ (and
+     Escape) simply close it back onto the work. -->
+<div class="library-page" id="libraryPage" role="dialog" aria-modal="true" aria-label="ライブラリ">
   <div class="library-head">
     <h2 class="library-title">ライブラリ</h2>
-    <button class="library-refresh" type="button" id="libraryRefreshBtn">更新</button>
-    <button class="library-close" type="button" id="libraryCloseBtn" aria-label="ライブラリを閉じる">✕</button>
+    <button class="library-refresh" type="button" id="libraryRefreshBtn" hidden>更新</button>
+    <button class="library-close" type="button" id="libraryCloseBtn" aria-label="ライブラリを閉じる" hidden>✕</button>
   </div>
   <div class="library-tabs" role="tablist" aria-label="ライブラリの棚">
-    <button class="library-tab sel" type="button" id="libTabDrive" role="tab" aria-selected="true">Googleドライブ</button>
+    <button class="library-tab sel" type="button" id="libTabOpen" role="tab" aria-selected="true">開く</button>
+    <button class="library-tab" type="button" id="libTabDrive" role="tab" aria-selected="false">Googleドライブ</button>
     <button class="library-tab" type="button" id="libTabLocal" role="tab" aria-selected="false">この端末</button>
   </div>
   <div class="library-body" id="libraryBody">
     <div class="library-inner">
-      <div id="libDrivePanel">
+      <div id="libOpenPanel">
+        <div class="lib-open">
+          <div class="lib-open-drive" id="libOpenDriveBox">
+            <p class="lib-open-drive-status" id="libOpenDriveStatus">Googleドライブと連携すると、開いたファイルがドライブにも保存され、他の端末でも続きが見られます。</p>
+            <button class="btn" type="button" id="libOpenDriveConnectBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.48A4 4 0 0 0 6 19h11.5Z"/></svg>
+              Googleドライブと連携する
+            </button>
+            <button class="btn danger" type="button" id="libOpenDriveDisconnectBtn" hidden>連携を解除する</button>
+          </div>
+          <h3>ファイルを開く</h3>
+          <p class="hint">教科書やプリントのPDF・画像を開いて、赤シートで答えを隠して覚えられます。</p>
+          <label class="btn primary file-label start-open-btn" for="fileInput" role="button" tabindex="0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            PDF・画像を開く
+          </label>
+          <button class="btn start-autosave-btn" id="startAutosaveBtn" type="button" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+            前回の作業を再開する
+          </button>
+          <p class="start-autosave-note" id="startAutosaveNote" hidden></p>
+          <label class="btn file-label start-resume-btn" for="sessionFileInput" role="button" tabindex="0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+            ファイルから作業を再開する
+          </label>
+          <div class="pdf-range" id="startPdfRangeBox">
+            <div class="pdf-range-head">
+              <span class="pdf-range-title">読み込むページ（PDF）</span>
+              <button class="btn pdf-all-btn sel" type="button" id="startPdfAllBtn" aria-pressed="true">すべてのページ</button>
+            </div>
+            <div class="pdf-range-inputs">
+              <label><input type="number" id="startPdfFrom" min="1" step="1" value="1" inputmode="numeric" disabled aria-label="読み込む開始ページ" /> ページから</label>
+              <span class="pdf-range-sep" aria-hidden="true">〜</span>
+              <label><input type="number" id="startPdfTo" min="1" step="1" placeholder="最後" inputmode="numeric" disabled aria-label="読み込む終了ページ" /> ページまで</label>
+            </div>
+          </div>
+          <button class="btn start-sample-btn" id="startSampleBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 5h16M4 10h10M4 15h16M4 20h7"/></svg>
+            サンプルで試す
+          </button>
+        </div>
+      </div>
+      <div id="libDrivePanel" hidden>
         <div class="lib-note" id="libDriveNote" hidden>
           <p>Googleドライブと連携すると、「redsheet-web」フォルダのファイルが本棚のように並び、タップですぐ開けます。</p>
           <button class="btn primary" type="button" id="libDriveConnectBtn">
@@ -2492,7 +2549,7 @@
         <button type="button" data-startup-opt="confirm" aria-pressed="true">確認してから開く</button>
         <button type="button" data-startup-opt="auto" aria-pressed="false">自動で開く</button>
       </div>
-      <p class="hint" style="margin:4px 0 0">自動保存した作業があるときの、起動時の開き方です。「確認してから開く」は起動画面のボタンから、「自動で開く」は起動直後にそのまま再開します。</p>
+      <p class="hint" style="margin:4px 0 0">自動保存した作業があるときの、起動時の開き方です。「確認してから開く」は起動時に出るライブラリの「開く」タブのボタンから、「自動で開く」は起動直後にそのまま再開します。</p>
     </div>
     <div class="rowbtns">
       <button class="btn" type="button" id="resetSettingsBtn">すべての設定をデフォルトに戻す</button>
@@ -2718,6 +2775,19 @@
       <button class="btn danger" type="button" id="confirmYes">はい</button>
     </div>
     <button class="btn confirm-alt" type="button" id="confirmAlt" hidden></button>
+  </div>
+</div>
+
+<!-- ===== rename dialog （ライブラリの名前変更） ===== -->
+<div class="rename-backdrop" id="renameBackdrop" hidden>
+  <div class="rename-box" role="dialog" aria-modal="true" aria-labelledby="renameTitle">
+    <h3 class="rename-title" id="renameTitle">名前変更</h3>
+    <input class="rename-input" type="text" id="renameInput" aria-label="新しい名前" autocomplete="off" />
+    <p class="rename-error" id="renameError" hidden></p>
+    <div class="rename-btns">
+      <button class="btn" type="button" id="renameCancelBtn">キャンセル</button>
+      <button class="btn primary" type="button" id="renameSaveBtn">保存</button>
+    </div>
   </div>
 </div>
 
@@ -3189,7 +3259,7 @@
   window.addEventListener('pointerdown', function(ev){
     if(!anyOverlayOpen()) return;
     var t = ev.target;
-    if(t && t.closest && (t.closest('#drawer') || t.closest('#exportResultBackdrop') || t.closest('#confirmBackdrop') || t.closest('#libraryPage'))) return;
+    if(t && t.closest && (t.closest('#drawer') || t.closest('#exportResultBackdrop') || t.closest('#confirmBackdrop') || t.closest('#renameBackdrop') || t.closest('#libraryPage'))) return;
     if(t === menuBtn) return;
     ev.stopPropagation();
   }, true);
@@ -8092,6 +8162,10 @@
       // an open confirmation closes on its own first; the drawer
       // stays as it is
       if(yesNoIsOpen()){ closeYesNo(); return; }
+      // an open rename dialog, then an open card 「…」 menu,
+      // close before the library page itself does
+      if(renameDialogIsOpen()){ closeRenameDialog(); return; }
+      if(document.querySelector('.lib-card.menu-open')){ closeAllLibMenus(); return; }
       if(!document.getElementById('libraryPage').hidden){ closeLibraryPage(); return; }
       setDrawer(false); setPagesPanel(false);
     }
@@ -8948,7 +9022,7 @@
       else if(imgCount) metaNote = '一部の画像は位置情報を消せなかったため、そのまま読み込みました。';
       clearUndo(); // a new document starts with a fresh undo history
       closeConvPanel(); // the panel's page may have been replaced by the load
-      hideStartScreen(); // a document actually loaded: the start screen's job is done
+      hideStartScreen(); // a document actually loaded: the library home's job is done
       if(mode === 'append'){
         if(isSampleDoc()){
           pages = newPages;
@@ -9197,54 +9271,63 @@
     toast('サンプルを表示しました。');
   });
 
-  /* ---------- start screen （起動時のファイル選択カード） ----------
-     The card in #startBackdrop is on screen from the moment
-     the page loads (it is plain visible HTML; nothing shows
-     it from script) — with one exception: when the startup
-     setting is 「自動で開く」, the head script flags <html>
-     before first paint and the card starts out hidden behind
-     a plain backdrop, so it never flashes ahead of the
-     automatic restore (see data-startup-auto in the CSS and
-     clearStartupAutoPending below). Its 「PDF・画像を開く」 button is a
-     label for #fileInput, so files picked there take the
-     ordinary change → handleFiles('replace') path, and the
-     card itself is dismissed from loadFiles once pages have
-     actually loaded (via hideStartScreen, called there) — picking and
+  /* ---------- start screen （ライブラリページの「開く」タブ） ----------
+     The library page is on screen from the moment the page
+     loads (it is plain visible HTML; nothing shows it from
+     script), starting on its 「開く」 tab — the old start
+     card's contents in a full-screen layout. One exception:
+     when the startup setting is 「自動で開く」, the head
+     script flags <html> before first paint and the page's
+     contents start out hidden behind its plain background,
+     so it never flashes ahead of the automatic restore (see
+     data-startup-auto in the CSS and clearStartupAutoPending
+     below). The tab's 「PDF・画像を開く」 button is a label
+     for #fileInput, so files picked there take the ordinary
+     change → handleFiles('replace') path, and the page itself
+     is dismissed from loadFiles once pages have actually
+     loaded (via hideStartScreen, called there) — picking and
      then cancelling the 30-page confirmation, or a load that
-     yields no pages, leaves the card up so another file (or
+     yields no pages, leaves the page up so another file (or
      the sample) can be chosen. 「サンプルで試す」 dismisses
      it directly, mirroring the drawer's sample button minus
-     the drawer handling. The card's page-range picker is a
+     the drawer handling. The tab's page-range picker is a
      mirror of the drawer's: its 「すべてのページ」 button
      clicks the real one (so the shared pdfRangeAll state and
      the drawer's own UI stay the single source of truth) and
      its number fields write straight into the drawer's
      fields, which are what getPdfPageRange reads at load
-     time; syncStartRangeUI then paints the card's side from
-     that shared state. Its 「ファイルから作業を再開する」 button (directly
-     below the 「PDF・画像を開く」 button) is a label for #sessionFileInput,
-     so a saved file picked there takes the ordinary
-     loadSessionFile path, and the card is dismissed from
-     applyRestoredSession once the restore has actually
-     succeeded (via hideStartScreen, called there). */
-  var startBackdrop = document.getElementById('startBackdrop');
+     time; syncStartRangeUI then paints the tab's side from
+     that shared state. Its 「ファイルから作業を再開する」
+     button (directly below the 「PDF・画像を開く」 button)
+     is a label for #sessionFileInput, so a saved file picked
+     there takes the ordinary loadSessionFile path, and the
+     page is dismissed from applyRestoredSession once the
+     restore has actually succeeded (via hideStartScreen,
+     called there). */
+  var libraryPageEl = document.getElementById('libraryPage');
   var startAllBtn = document.getElementById('startPdfAllBtn');
   var startFromInput = document.getElementById('startPdfFrom');
   var startToInput = document.getElementById('startPdfTo');
   function hideStartScreen(){
-    if(startBackdrop) startBackdrop.hidden = true;
+    if(libraryPageEl) libraryPageEl.hidden = true;
+    /* a work session has begun: the library page stops being
+       the home screen, so from here on its ✕ closes it back
+       onto the work like any overlay (see libHomeMode in the
+       library section) */
+    libHomeMode = false;
     clearStartupAutoPending();
   }
   /* Drops the 「自動で開く」 pending flag the head script put
-     on <html> before first paint (see data-startup-auto in the
-     CSS): while the flag is on, the start card is hidden
-     behind a plain backdrop so it cannot flash on screen ahead
-     of an automatic restore. hideStartScreen clears it on any
-     successful load / restore; checkAutosaveOnStartup clears
-     it itself whenever the startup check settles WITHOUT
-     restoring (no autosave, unsupported storage, a failed
-     check or a failed restore), so the card then shows
-     normally for a manual choice. */
+     on <html> before first paint (see data-startup-auto in
+     the CSS): while the flag is on, the library page's
+     contents are hidden behind its plain background so they
+     cannot flash on screen ahead of an automatic restore.
+     hideStartScreen clears it on any successful load /
+     restore; checkAutosaveOnStartup clears it itself
+     whenever the startup check settles WITHOUT restoring
+     (no autosave, unsupported storage, a failed check or a
+     failed restore), so the page then shows normally for a
+     manual choice. */
   function clearStartupAutoPending(){
     document.documentElement.removeAttribute('data-startup-auto');
   }
@@ -9252,10 +9335,10 @@
      check settles in well under a second and even a large
      restore takes only a few, so if the flag is somehow still
      on after 15 seconds something upstream has wedged — show
-     the card rather than leaving a blank screen forever. */
+     the page rather than leaving a blank screen forever. */
   if(document.documentElement.hasAttribute('data-startup-auto')){
     setTimeout(function(){
-      if(startBackdrop && !startBackdrop.hidden) clearStartupAutoPending();
+      if(libraryPageEl && !libraryPageEl.hidden) clearStartupAutoPending();
     }, 15000);
   }
   function syncStartRangeUI(){
@@ -9274,52 +9357,26 @@
   startFromInput.addEventListener('input', function(){ pdfFromInput.value = startFromInput.value; saveBrowserPrefs(); });
   startToInput.addEventListener('input', function(){ pdfToInput.value = startToInput.value; saveBrowserPrefs(); });
   syncStartRangeUI();
-  // tapping this card's (disabled) number fields turns
+  // tapping this tab's (disabled) number fields turns
   // 「すべてのページ」 off too, exactly like the drawer's
   // row (see wireRangeRowTap in the page-range section)
   wireRangeRowTap(startFromInput.closest('.pdf-range-inputs'));
   /* ---------- keyboard fit （キーボード表示中も入力欄を見せる） ----------
-     The backdrop is sized in svh, which does not shrink when
-     the on-screen keyboard opens: the card stayed centred on
-     the full screen, so its lower part — the page-range
-     number fields — ended up hidden behind the keyboard, and
-     scrolling inside the card could not lift them into the
-     area actually visible. While the keyboard is up (the
-     visual viewport notably shorter than the layout
-     viewport), the backdrop is pinned to the visual viewport
-     instead, so the card re-centres in the space above the
-     keyboard and its max height follows; the inline styles
-     come off again when the keyboard closes, returning the
-     card to its CSS size. On top of that, focusing a
-     page-range field scrolls it to the middle of its scroll
-     container once the keyboard has settled, so the field
-     being typed into is the one on screen. The drawer's
-     fields get the scroll half of this: the drawer keeps its
-     full height, but centring the field inside it still
-     lifts it clear of the keyboard. */
-  var startCard = startBackdrop.querySelector('.start-card');
-  function fitStartCardToVisualViewport(){
-    var vv = window.visualViewport;
-    if(!vv || startBackdrop.hidden) return;
-    if(vv.height < window.innerHeight * 0.85){
-      startBackdrop.style.height = vv.height + 'px';
-      startBackdrop.style.top = vv.offsetTop + 'px';
-      startCard.style.maxHeight = Math.max(160, vv.height - 36) + 'px';
-    } else {
-      startBackdrop.style.height = '';
-      startBackdrop.style.top = '';
-      startCard.style.maxHeight = '';
-    }
-  }
-  if(window.visualViewport){
-    window.visualViewport.addEventListener('resize', fitStartCardToVisualViewport);
-    window.visualViewport.addEventListener('scroll', fitStartCardToVisualViewport);
-  }
+     The 「開く」 tab lives in the library page's own scroll
+     area (.library-body), which the browser pans natively
+     when the on-screen keyboard opens — the old start card
+     needed its backdrop pinned to the visual viewport for
+     this, the full-screen page does not. What remains is
+     the scroll half: focusing a page-range field scrolls it
+     to the middle of its scroll container once the keyboard
+     has settled, so the field being typed into is the one
+     on screen. The drawer's fields get the same treatment:
+     the drawer keeps its full height, but centring the
+     field inside it still lifts it clear of the keyboard. */
   [startFromInput, startToInput, pdfFromInput, pdfToInput].forEach(function(input){
     input.addEventListener('focus', function(){
       setTimeout(function(){
         if(document.activeElement !== input) return;
-        fitStartCardToVisualViewport();
         if(input.scrollIntoView){
           var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           input.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
@@ -9333,14 +9390,14 @@
     refreshStripFull(true);
     toast('サンプルを表示しました。');
   });
-  /* dropping files onto the start backdrop loads them exactly
-     like dropping them onto the stage (which the backdrop
-     covers while it is up): onto the sample it replaces,
-     onto a real document it appends */
+  /* dropping files onto the library page loads them exactly
+     like dropping them onto the stage (which the page covers
+     while it is up): onto the sample it replaces, onto a
+     real document it appends */
   ['dragenter','dragover'].forEach(function(t){
-    startBackdrop.addEventListener(t, function(e){ e.preventDefault(); });
+    libraryPageEl.addEventListener(t, function(e){ e.preventDefault(); });
   });
-  startBackdrop.addEventListener('drop', function(e){
+  libraryPageEl.addEventListener('drop', function(e){
     e.preventDefault();
     var dropped = e.dataTransfer && e.dataTransfer.files;
     if(!dropped || !dropped.length) return;
@@ -12244,8 +12301,8 @@
     applyZoom();
     updateDocHeader();
     setDrawer(false);
-    /* a session picked on the start screen resumes straight
-       into the restored work, so the start card goes away here
+    /* a session picked on the 「開く」 tab resumes straight
+       into the restored work, so the library page goes away here
        too — only on a successful restore, exactly like a
        document load: a cancelled confirmation or a failed
        load leaves the card up for another try */
@@ -12755,7 +12812,7 @@
     });
   });
   /* Startup: if an autosaved work is waiting, either offer it
-     on the start card (the default — the reader taps
+     on the 「開く」 tab (the default — the reader taps
      「前回の作業を再開する」 there) or, when the startup
      setting says 自動で開く, restore it straight away. The
      preset has already been applied as the fresh state's
@@ -12763,8 +12820,9 @@
      those with the work's own settings, as specified. */
   function checkAutosaveOnStartup(){
     syncAutosaveUI();
-    /* while 「自動で開く」 might still restore, the start card
-       stays hidden behind the plain pending backdrop (see
+    /* while 「自動で開く」 might still restore, the library
+       page's contents stay hidden behind the plain pending
+       background (see
        data-startup-auto); every path below that does NOT end
        in a restore must clear that flag so the card shows. A
        successful restore clears it via hideStartScreen,
@@ -12782,7 +12840,7 @@
             lastAutosaveSig = currentAutosaveSig();
           }, function(){
             sessionRestoreSource = 'file';
-            /* the restore failed: bring the start card up so
+            /* the restore failed: bring the library page up so
                the work can be reopened by hand instead */
             clearStartupAutoPending();
           });
@@ -12852,6 +12910,8 @@
   var driveLastSaveAt = null;     // ISO time of that mirror
   var driveAutosaveFile = null;   // the autosave file from the last listing, if any (kept out of the file lists; see the resume button on the library shelf)
   var driveThumbFiles = {};       // saved cover sidecars from the last listing, keyed by their file name (kept out of the lists; used as covers)
+  var driveLibCache = null;       // the last fetched folder listing, kept so reopening the library re-renders from it instead of re-fetching (see the library section)
+  var driveThumbUrlCache = {};    // cover thumbnail URLs from that listing, keyed by file id + modifiedTime, so a cached re-render reuses the exact same URLs and the browser never reloads a cover
   var driveLibraryName = null;    // this work's library JSON name on Drive (e.g. 教科書_DegiAnkiConfig.json); edits sync back to this same file
   var driveLibrarySig = null;     // signature of the work last synced to driveLibraryName
   var driveLibraryBusy = false;
@@ -12982,8 +13042,11 @@
         : (driveExpired ? '連携の有効期限が切れました。もう一度連携してください。' : '連携していません。');
     }
     /* the library page's drive shelf follows the same state
-       (its 連携 prompt appears / clears with the connection) */
+       (its 連携 prompt appears / clears with the connection),
+       and so does the connect box at the top of the 「開く」
+       tab (see syncLibOpenDrive in the library section) */
     syncLibDriveNote();
+    syncLibOpenDrive();
     syncDriveResumeUI();
   }
 
@@ -13047,7 +13110,9 @@
       catch(e){ toast('連携できませんでした。もう一度お試しください。'); }
     });
   }
-  document.getElementById('driveDisconnectBtn').addEventListener('click', function(){
+  /* the one 連携解除 flow, shared by the drive shelf's bar
+     and the 「開く」 tab's connect box */
+  function driveDisconnect(){
     var tok = driveToken;
     driveToken = null;
     driveTokenExpiresAt = 0;
@@ -13059,7 +13124,8 @@
     }
     syncDriveUI();
     toast('連携を解除しました。ドライブに保存したファイルはそのまま残ります。');
-  });
+  }
+  document.getElementById('driveDisconnectBtn').addEventListener('click', driveDisconnect);
 
   /* ----- Drive API plumbing ----- */
   function driveFetch(url, opts){
@@ -13262,7 +13328,13 @@
         '&fields=' + encodeURIComponent(fields));
     }).then(function(data){
       driveLibBusy = false;
-      renderDriveLibrary((data && data.files) || []);
+      /* a fresh listing is the one moment covers may change:
+         it becomes the cache the shelf renders from until the
+         next fetch, and the thumbnail URLs are re-taken from
+         it (the cached ones are dropped with the old listing) */
+      driveThumbUrlCache = {};
+      driveLibCache = (data && data.files) || [];
+      renderDriveLibrary(driveLibCache);
     }, function(){
       driveLibBusy = false;
       var shelfStatus = document.getElementById('libDriveStatus');
@@ -13432,21 +13504,33 @@
   syncDriveUI();
 
   /* ---------- library page （ライブラリ） ----------
-     The full-screen bookshelf described in the markup: two
-     shelves under one tab row.
+     The full-screen bookshelf described in the markup, and
+     the app's first screen: it starts on the 「開く」 tab
+     (the old start card's contents), with the Googleドライブ
+     and この端末 shelves on the tabs to its right.
 
-     Googleドライブ shelf: the very listing driveRefreshLibrary
-     already fetches for the drawer's list view — the same
-     fetch now also renders this grid (see renderDriveShelf,
-     called from renderDriveLibrary), so the two views never
-     disagree. A card's cover is the file's thumbnailLink
-     (the Drive API's own render of page 1 for a PDF, of the
-     picture itself for an image), sized up from the default
-     =s220 to =s400 for the larger cover; a file with no
-     thumbnail — or one whose thumbnail fails to load — gets
-     a placeholder cover carrying its name. Opening, renaming
-     and deleting reuse the drive section's machinery
-     (driveOpenFile / driveAskDelete, the same PATCH calls).
+     While no work session has begun yet the page is the
+     home screen (libHomeMode): its ✕ is hidden and
+     closeLibraryPage refuses to dismiss it — there is no
+     work screen behind it to go back to. hideStartScreen
+     ends home mode the moment a document loads / a session
+     is restored / the sample is chosen; from then on the
+     page is an overlay over the work, opened from the
+     menu's 「ライブラリ」 entry (which lands on the
+     Googleドライブ tab) and closed back onto the work with
+     its ✕ or Escape. Returning from a closed work session
+     means coming back to this page on the 「開く」 tab.
+
+     Googleドライブ shelf: the listing driveRefreshLibrary
+     fetches (see renderDriveShelf, called from
+     renderDriveLibrary). A card's cover is the file's saved
+     thumbnail (the sidecar's thumbnailLink, or Drive's own
+     thumbnail of a legacy raw file), sized up to =s400; a
+     file with no thumbnail — or one whose thumbnail fails
+     to load — gets a placeholder cover carrying its name.
+     Opening, renaming and deleting reuse the drive
+     section's machinery (driveOpenFile / driveAskDelete,
+     the same PATCH calls).
 
      この端末 shelf: a library of this device's own, in
      IndexedDB. Every file the reader opens (the same two
@@ -13456,76 +13540,127 @@
      first page is rasterised through the already-loaded
      pdf.js. The copies live entirely on the device, so this
      shelf opens, renames and deletes with no network at all.
-     As with the drive side, everything is best-effort: no
-     IndexedDB, a full quota or a failed thumbnail simply
-     leaves the shelf (or that cover) out, and the rest of
-     the app is untouched. */
-  var libCurrentTab = 'drive';
-  var libLocalThumbUrls = [];
+
+     Both shelves render from a cache: opening the page or
+     switching tabs re-renders from the last fetched listing
+     / IDB read (usually without touching the DOM at all —
+     see the signature checks in renderDriveShelf /
+     renderLocalGrid), and cover URLs are reused verbatim,
+     so thumbnails never flicker or reload on a plain
+     reopen. The one place fresh data is fetched is the
+     更新 button (refreshLibraryShelf(true)), plus the
+     mutation flows themselves (連携直後, 削除, 表紙変更…),
+     which re-fetch as before. As with the drive side,
+     everything is best-effort: no IndexedDB, a full quota
+     or a failed thumbnail simply leaves the shelf (or that
+     cover) out, and the rest of the app is untouched. */
+  var libCurrentTab = 'open';
+  var libHomeMode = true;
 
   function openLibraryPage(tab){
-    if(tab === 'drive' || tab === 'local') libCurrentTab = tab;
+    if(tab === 'open' || tab === 'drive' || tab === 'local') libCurrentTab = tab;
     document.getElementById('libraryPage').hidden = false;
     syncLibraryTabs();
-    refreshLibraryShelf();
+    refreshLibraryShelf(false);
   }
   function closeLibraryPage(){
+    /* in home mode the page IS the screen the app starts
+       on: closing it would leave the untouched sample stage
+       with no way back, so the close is refused (its ✕ is
+       hidden then anyway) */
+    if(libHomeMode) return;
+    closeAllLibMenus();
     document.getElementById('libraryPage').hidden = true;
-    libLocalThumbUrls.forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(e){} });
-    libLocalThumbUrls = [];
   }
   function syncLibraryTabs(){
-    var drive = libCurrentTab === 'drive';
-    var td = document.getElementById('libTabDrive');
-    var tl = document.getElementById('libTabLocal');
-    td.classList.toggle('sel', drive);
-    tl.classList.toggle('sel', !drive);
-    td.setAttribute('aria-selected', String(drive));
-    tl.setAttribute('aria-selected', String(!drive));
-    document.getElementById('libDrivePanel').hidden = !drive;
-    document.getElementById('libLocalPanel').hidden = drive;
+    var tabEls = {
+      open: document.getElementById('libTabOpen'),
+      drive: document.getElementById('libTabDrive'),
+      local: document.getElementById('libTabLocal')
+    };
+    Object.keys(tabEls).forEach(function(k){
+      var el = tabEls[k];
+      if(!el) return;
+      var on = libCurrentTab === k;
+      el.classList.toggle('sel', on);
+      el.setAttribute('aria-selected', String(on));
+    });
+    document.getElementById('libOpenPanel').hidden = libCurrentTab !== 'open';
+    document.getElementById('libDrivePanel').hidden = libCurrentTab !== 'drive';
+    document.getElementById('libLocalPanel').hidden = libCurrentTab !== 'local';
+    syncLibChrome();
   }
-  function refreshLibraryShelf(){
+  /* the header's two buttons follow the page's role: the ✕
+     exists only once a work session is under way (in home
+     mode there is nothing behind the page to close back
+     to), and 更新 exists only on the two shelves (the
+     「開く」 tab has nothing to re-fetch) */
+  function syncLibChrome(){
+    var cb = document.getElementById('libraryCloseBtn');
+    if(cb) cb.hidden = libHomeMode;
+    var rb = document.getElementById('libraryRefreshBtn');
+    if(rb) rb.hidden = libCurrentTab === 'open';
+  }
+  function refreshLibraryShelf(force){
+    if(libCurrentTab === 'open'){
+      syncAutosaveUI();
+      return;
+    }
     if(libCurrentTab === 'drive'){
       syncLibDriveNote();
-      if(driveConnected()){
+      if(driveConnected() && (force || !driveLibCache)){
         var st = document.getElementById('libDriveStatus');
         if(st && !document.getElementById('libDriveGrid').firstChild) st.textContent = '読み込んでいます…';
         driveRefreshLibrary();
       }
     } else {
-      renderLocalShelf();
+      renderLocalShelf(!!force);
     }
   }
   document.getElementById('libraryCloseBtn').addEventListener('click', closeLibraryPage);
-  document.getElementById('libraryRefreshBtn').addEventListener('click', refreshLibraryShelf);
-  document.getElementById('libTabDrive').addEventListener('click', function(){
-    if(libCurrentTab === 'drive') return;
-    libCurrentTab = 'drive';
-    syncLibraryTabs();
-    refreshLibraryShelf();
+  document.getElementById('libraryRefreshBtn').addEventListener('click', function(){
+    refreshLibraryShelf(true);
   });
-  document.getElementById('libTabLocal').addEventListener('click', function(){
-    if(libCurrentTab === 'local') return;
-    libCurrentTab = 'local';
+  function libSelectTab(tab){
+    if(libCurrentTab === tab) return;
+    libCurrentTab = tab;
     syncLibraryTabs();
-    refreshLibraryShelf();
-  });
-  /* the two entrances: the menu's 「ライブラリ」 entry (the
-     drawer closes behind the page) and the start card's
-     「ライブラリを開く」 button (the start screen stays up
-     underneath, so closing the page without opening anything
-     lands right back on it; a file actually opened dismisses
-     the start screen through the ordinary load path) */
+    refreshLibraryShelf(false);
+  }
+  document.getElementById('libTabOpen').addEventListener('click', function(){ libSelectTab('open'); });
+  document.getElementById('libTabDrive').addEventListener('click', function(){ libSelectTab('drive'); });
+  document.getElementById('libTabLocal').addEventListener('click', function(){ libSelectTab('local'); });
+  /* the menu entrance: the drawer closes behind the page,
+     and the page starts on the Googleドライブ shelf (the
+     startup home, by contrast, starts on the 「開く」 tab —
+     that is simply the page's initial state in the markup) */
   document.getElementById('menuLibraryBtn').addEventListener('click', function(){
     setDrawer(false);
     openLibraryPage('drive');
   });
-  document.getElementById('startLibraryBtn').addEventListener('click', function(){
-    openLibraryPage('drive');
-  });
   document.getElementById('libDriveConnectBtn').addEventListener('click', driveRequestConnect);
   document.getElementById('libDriveResumeBtn').addEventListener('click', driveResumeFromDrive);
+  document.getElementById('libOpenDriveConnectBtn').addEventListener('click', driveRequestConnect);
+  document.getElementById('libOpenDriveDisconnectBtn').addEventListener('click', driveDisconnect);
+  syncLibChrome();
+
+  /* the connect box at the top of the 「開く」 tab follows
+     the same connection state as the drive shelf's bar
+     (called from syncDriveUI, like syncLibDriveNote) */
+  function syncLibOpenDrive(){
+    var status = document.getElementById('libOpenDriveStatus');
+    var connBtn = document.getElementById('libOpenDriveConnectBtn');
+    var discBtn = document.getElementById('libOpenDriveDisconnectBtn');
+    if(!status || !connBtn || !discBtn) return;
+    var conn = driveConnected();
+    connBtn.hidden = conn;
+    discBtn.hidden = !conn;
+    status.textContent = conn
+      ? 'Googleドライブと連携中です。開いたファイルは「redsheet-web」フォルダに自動で保存されます。'
+      : (driveExpired
+        ? '連携の有効期限が切れています。もう一度連携してください。'
+        : 'Googleドライブと連携すると、開いたファイルがドライブにも保存され、他の端末でも続きが見られます。');
+  }
 
   /* ----- shelf cards (shared shape) ----- */
   function libKindLabel(name, mime){
@@ -13553,27 +13688,34 @@
     kind.className = 'lib-kind';
     kind.textContent = libKindLabel(name, mime);
     cover.appendChild(kind);
+    /* the named placeholder is ALWAYS in the frame, under
+       the image: the frame is a fixed 3/4 box and the image
+       is absolutely positioned over it (see .lib-cover img),
+       so while a cover loads — and if it fails and is taken
+       away again — the placeholder shows at exactly the same
+       size and nothing in the grid ever moves */
+    cover.appendChild(libCoverPlaceholder(name));
     if(thumbSrc){
       var img = document.createElement('img');
       img.alt = '';
       img.src = thumbSrc;
       /* a thumbnail that cannot be shown (expired link, a
-         host that wants auth) falls back to the named
-         placeholder cover instead of a broken image */
+         host that wants auth) is removed again, leaving the
+         named placeholder cover instead of a broken image */
       img.addEventListener('error', function(){
-        if(img.parentNode === cover) cover.replaceChild(libCoverPlaceholder(name), img);
+        if(img.parentNode === cover) cover.removeChild(img);
       });
       cover.appendChild(img);
-    } else {
-      cover.appendChild(libCoverPlaceholder(name));
     }
     cover.addEventListener('click', onOpen);
     return cover;
   }
-  /* one card: cover, name, meta line, and the 名前変更 / 削除
-     pair. The three shelves' actions differ, so the card is
-     assembled from callbacks; the meta element is handed
-     back for the caller to fill. */
+  /* one card: cover, name, meta line, and the 「…」 button
+     in the top-right corner whose menu gathers the card's
+     actions （名前変更 / 表紙変更 / 削除）. The shelves'
+     actions differ, so the card is assembled from
+     callbacks; the meta element is handed back for the
+     caller to fill. */
   function libCardEl(name, mime, thumbSrc, onOpen, onRename, onDelete, onCover){
     var card = document.createElement('div');
     card.className = 'lib-card';
@@ -13588,31 +13730,60 @@
     var meta = document.createElement('div');
     meta.className = 'lib-meta';
     card.appendChild(meta);
-    var acts = document.createElement('div');
-    acts.className = 'lib-acts';
-    var ren = document.createElement('button');
-    ren.type = 'button';
-    ren.className = 'lib-act';
-    ren.textContent = '名前変更';
-    ren.addEventListener('click', function(){ onRename(card); });
-    acts.appendChild(ren);
-    if(onCover){
-      var cov = document.createElement('button');
-      cov.type = 'button';
-      cov.className = 'lib-act';
-      cov.textContent = '表紙変更';
-      cov.addEventListener('click', onCover);
-      acts.appendChild(cov);
+    var menu = document.createElement('div');
+    menu.className = 'lib-menu';
+    menu.hidden = true;
+    function addMenuItem(label, danger, fn){
+      var b = document.createElement('button');
+      b.type = 'button';
+      if(danger) b.className = 'danger';
+      b.textContent = label;
+      b.addEventListener('click', function(){
+        closeLibMenu(card);
+        fn();
+      });
+      menu.appendChild(b);
     }
-    var del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'lib-act danger';
-    del.textContent = '削除';
-    del.addEventListener('click', onDelete);
-    acts.appendChild(del);
-    card.appendChild(acts);
+    addMenuItem('名前変更', false, onRename);
+    if(onCover) addMenuItem('表紙変更', false, onCover);
+    addMenuItem('削除', true, onDelete);
+    var menuBtn = document.createElement('button');
+    menuBtn.type = 'button';
+    menuBtn.className = 'lib-menu-btn';
+    menuBtn.textContent = '…';
+    menuBtn.setAttribute('aria-label', (libraryDisplayName(name) || 'ファイル') + 'のその他の操作');
+    menuBtn.setAttribute('aria-haspopup', 'true');
+    menuBtn.setAttribute('aria-expanded', 'false');
+    menuBtn.addEventListener('click', function(){
+      var willOpen = menu.hidden;
+      closeAllLibMenus();
+      if(willOpen){
+        menu.hidden = false;
+        card.classList.add('menu-open');
+        menuBtn.setAttribute('aria-expanded', 'true');
+      }
+    });
+    card.appendChild(menuBtn);
+    card.appendChild(menu);
     return { card: card, meta: meta };
   }
+  function closeLibMenu(card){
+    var menu = card.querySelector('.lib-menu');
+    if(menu) menu.hidden = true;
+    card.classList.remove('menu-open');
+    var btn = card.querySelector('.lib-menu-btn');
+    if(btn) btn.setAttribute('aria-expanded', 'false');
+  }
+  function closeAllLibMenus(){
+    document.querySelectorAll('.lib-card.menu-open').forEach(function(c){ closeLibMenu(c); });
+  }
+  /* a press anywhere outside a card closes any open 「…」
+     menu (presses inside the card — the button, the menu
+     itself — are left to their own handlers) */
+  document.addEventListener('pointerdown', function(e){
+    if(e.target && e.target.closest && e.target.closest('.lib-card')) return;
+    closeAllLibMenus();
+  });
   /* pick an image from the device for a custom cover: the
      chosen image is downscaled to the same light saved-cover
      size as an auto-generated one before it is stored */
@@ -13634,42 +13805,78 @@
     return localLibMakeThumb(file, (file && file.type) || 'image/jpeg', (file && file.name) || 'cover.jpg')
       .then(function(b){ return b || file; }, function(){ return file; });
   }
-  /* rename in place on the card itself: the card's contents
-     give way to an input with 保存 / キャンセル, mirroring the
-     drive list's row rename; onSave runs the caller's own
-     update (Drive PATCH / IndexedDB put), which re-renders
-     its shelf either way */
-  function libCardRenameUI(card, currentName, onSave, onCancel){
-    while(card.firstChild) card.removeChild(card.firstChild);
-    var input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'lib-rename-input';
+  /* ---------- rename dialog （名前変更ダイアログ） ----------
+     Renaming happens in the centred popup (#renameBackdrop),
+     not on the card: the field starts from the display name
+     (the extension stays hidden and untouchable, as
+     everywhere in the library), and 保存 first runs the
+     caller's validate(base, joinedName) — characters a file
+     name cannot use, and a name another item on the same
+     shelf already carries, are reported on the dialog's own
+     error line and stop the rename there, with the dialog
+     left open so the name can be fixed. A name that passes
+     closes the dialog and runs onSave(joinedName): each
+     shelf applies it to its cache and re-renders FIRST, and
+     saves to Drive / IndexedDB in the background, so the
+     change is on screen immediately (a failed save reverts
+     the display and says so). */
+  var renameState = null; // { currentName, validate, onSave }
+  function renameDialogIsOpen(){
+    var bd = document.getElementById('renameBackdrop');
+    return !!bd && !bd.hidden;
+  }
+  function openRenameDialog(currentName, validate, onSave){
+    renameState = { currentName: currentName || '', validate: validate || null, onSave: onSave };
+    var bd = document.getElementById('renameBackdrop');
+    var input = document.getElementById('renameInput');
+    var err = document.getElementById('renameError');
     input.value = libraryDisplayName(currentName || '');
-    input.setAttribute('aria-label', '新しい名前');
-    var row = document.createElement('div');
-    row.className = 'lib-rename-row';
-    var save = document.createElement('button');
-    save.type = 'button';
-    save.className = 'lib-act';
-    save.textContent = '保存';
-    var cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'lib-act';
-    cancel.textContent = 'キャンセル';
-    cancel.addEventListener('click', onCancel);
-    save.addEventListener('click', function(){
-      var base = input.value.replace(/^\s+|\s+$/g, '');
-      if(!base){ toast('名前を入力してください。'); return; }
-      var name = libraryJoinedName(base, currentName || '');
-      save.disabled = true;
-      onSave(name);
-    });
-    row.appendChild(save);
-    row.appendChild(cancel);
-    card.appendChild(input);
-    card.appendChild(row);
+    err.hidden = true;
+    err.textContent = '';
+    bd.hidden = false;
     input.focus();
     try{ input.setSelectionRange(input.value.length, input.value.length); }catch(e){}
+  }
+  function closeRenameDialog(){
+    document.getElementById('renameBackdrop').hidden = true;
+    renameState = null;
+  }
+  function renameShowError(msg){
+    var err = document.getElementById('renameError');
+    err.textContent = msg;
+    err.hidden = false;
+  }
+  document.getElementById('renameCancelBtn').addEventListener('click', closeRenameDialog);
+  document.getElementById('renameBackdrop').addEventListener('click', function(e){
+    if(e.target === this) closeRenameDialog();
+  });
+  document.getElementById('renameInput').addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('renameSaveBtn').click(); }
+  });
+  document.getElementById('renameSaveBtn').addEventListener('click', function(){
+    if(!renameState) return;
+    var input = document.getElementById('renameInput');
+    var base = input.value.replace(/^\s+|\s+$/g, '');
+    if(!base){ renameShowError('名前を入力してください。'); return; }
+    var joined = libraryJoinedName(base, renameState.currentName);
+    if(!joined){ renameShowError('名前を入力してください。'); return; }
+    if(renameState.validate){
+      var problem = renameState.validate(base, joined);
+      if(problem){ renameShowError(problem); return; }
+    }
+    var onSave = renameState.onSave;
+    closeRenameDialog();
+    onSave(joined);
+  });
+  /* characters a file name cannot use — path separators,
+     the Windows-reserved set and control characters. The
+     reader edits only the base name (the extension is
+     re-attached untouched), so the base is what is checked */
+  function libNameCharError(base){
+    if(/[\\\/:*?"<>|]/.test(base) || /[\u0000-\u001f\u007f]/.test(base)){
+      return 'ファイル名に使えない文字（ / \\ : * ? " < > | ）が含まれています。';
+    }
+    return null;
   }
 
   /* ----- Googleドライブ shelf ----- */
@@ -13689,6 +13896,12 @@
     if(!conn){
       driveAutosaveFile = null;
       driveThumbFiles = {};
+      /* the cached listing belongs to the connection that
+         fetched it: with the connection gone it is dropped,
+         so a later 連携 starts from a fresh fetch */
+      driveLibCache = null;
+      driveThumbUrlCache = {};
+      driveShelfSig = '';
       var grid = document.getElementById('libDriveGrid');
       if(grid) while(grid.firstChild) grid.removeChild(grid.firstChild);
       var st = document.getElementById('libDriveStatus');
@@ -13698,6 +13911,12 @@
     }
     syncDriveResumeUI();
   }
+  /* the signature of what the drive grid currently shows:
+     when a render call arrives with the same signature (a
+     plain reopen, a tab switch back), the grid's DOM is
+     left exactly as it is — no card is rebuilt and no cover
+     reloads, so nothing flickers */
+  var driveShelfSig = '';
   function renderDriveShelf(files){
     if(!driveConnected()){ syncLibDriveNote(); return; }
     var note = document.getElementById('libDriveNote');
@@ -13707,13 +13926,38 @@
     /* defensive: the autosave file never becomes a card,
        even if a caller passes the raw listing */
     var visibleFiles = (files || []).filter(function(f){ return !isDriveAutosaveFile(f) && !isDriveThumbFile(f); });
-    while(grid.firstChild) grid.removeChild(grid.firstChild);
-    visibleFiles.forEach(function(f){ grid.appendChild(driveShelfCardEl(f)); });
+    var sig = visibleFiles.map(function(f){
+      return f.id + ':' + (f.name || '') + ':' + (f.modifiedTime || '') + ':' + (f.size || '');
+    }).join('|') + '#' + Object.keys(driveThumbFiles).sort().map(function(k){
+      var t = driveThumbFiles[k];
+      return k + ':' + t.id + ':' + (t.modifiedTime || '');
+    }).join('|');
+    if(sig !== driveShelfSig || !grid.firstChild){
+      driveShelfSig = sig;
+      while(grid.firstChild) grid.removeChild(grid.firstChild);
+      visibleFiles.forEach(function(f){ grid.appendChild(driveShelfCardEl(f)); });
+    }
     var emp = document.getElementById('libDriveEmpty');
     if(emp) emp.hidden = visibleFiles.length > 0;
     var st = document.getElementById('libDriveStatus');
     if(st) st.textContent = visibleFiles.length ? '全' + visibleFiles.length + '件' : '';
     syncDriveResumeUI();
+  }
+  /* a cover's display URL, taken from the listing's
+     thumbnailLink ONCE and then reused verbatim from
+     driveThumbUrlCache: a re-render fed by the cached
+     listing hands the browser the exact same URL it
+     already loaded, so the cover is never fetched or
+     painted twice. The cache is dropped only when a fresh
+     listing is fetched (see driveRefreshLibrary), which is
+     also the only moment a cover may legitimately change */
+  function driveCoverUrl(src){
+    if(!src || !src.thumbnailLink) return null;
+    var key = src.id + '@' + (src.modifiedTime || '');
+    if(driveThumbUrlCache[key]) return driveThumbUrlCache[key];
+    var url = src.thumbnailLink.replace(/=s\d+(-[a-z0-9]+)?$/i, '=s400');
+    driveThumbUrlCache[key] = url;
+    return url;
   }
   function driveShelfCardEl(f){
     var thumb = null;
@@ -13725,14 +13969,14 @@
        raw PDF / 画像 keeps using Drive's thumbnail of the
        file itself, as before */
     var sidecar = driveThumbFiles[driveThumbNameFor(f.name) || ''];
-    if(sidecar && sidecar.thumbnailLink){
-      thumb = sidecar.thumbnailLink.replace(/=s\d+(-[a-z0-9]+)?$/i, '=s400');
-    } else if(!/\.json$/i.test(f.name || '') && f.thumbnailLink){
-      thumb = f.thumbnailLink.replace(/=s\d+(-[a-z0-9]+)?$/i, '=s400');
+    if(sidecar){
+      thumb = driveCoverUrl(sidecar);
+    } else if(!/\.json$/i.test(f.name || '')){
+      thumb = driveCoverUrl(f);
     }
     var built = libCardEl(f.name, f.mimeType, thumb,
       function(){ driveOpenFile(f); },
-      function(card){ libDriveStartRename(card, f); },
+      function(){ libDriveStartRename(f); },
       function(){ driveAskDelete(f); },
       function(){ driveChangeCover(f); });
     var bits = [];
@@ -13741,30 +13985,77 @@
     built.meta.textContent = bits.join(' ・ ');
     return built.card;
   }
-  function libDriveStartRename(card, f){
-    libCardRenameUI(card, f.name || '', function(newName){
+  /* a rename target is taken when ANY file in the folder
+     already carries it — another shelf item, the autosave
+     file or a cover sidecar: renaming onto one of those
+     names would collide with (and for a same-named library
+     item, silently merge into) that file */
+  function driveLibNameTaken(name, selfId){
+    var taken = false;
+    (driveLibCache || []).forEach(function(f){
+      if(f.id !== selfId && f.name === name) taken = true;
+    });
+    return taken;
+  }
+  function libDriveStartRename(f){
+    openRenameDialog(f.name || '', function(base, joined){
+      return libNameCharError(base)
+        || (driveLibNameTaken(joined, f.id) ? '同じ名前のファイルがすでにあります。' : null);
+    }, function(newName){
+      if(newName === f.name) return;
+      if(!driveLibCache){
+        /* no cached listing to update optimistically (the
+           shelf was rendered without one): fall back to the
+           plain PATCH-then-refetch flow */
+        driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(f.id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+          body: JSON.stringify({ name: newName })
+        }).then(function(){
+          toast('名前を変更しました。');
+          driveRefreshLibrary();
+        }, function(){
+          toast('名前を変更できませんでした。');
+          driveRefreshLibrary();
+        });
+        return;
+      }
+      /* optimistic: the cached listing (and the saved
+         cover's sidecar entry in it) take the new name and
+         the shelf re-renders from the cache at once — no
+         refetch, no waiting on the network. The two PATCHes
+         then run in the background, the item first and its
+         cover sidecar after it (the cover follows the item
+         to its new name, as before); a failure puts the old
+         names back on screen and says so */
+      var oldName = f.name;
+      var sidecar = driveThumbFiles[driveThumbNameFor(oldName) || ''] || null;
+      var oldSidecarName = sidecar ? sidecar.name : null;
+      var newSidecarName = driveThumbNameFor(newName);
+      f.name = newName;
+      if(sidecar && newSidecarName && newSidecarName !== oldSidecarName) sidecar.name = newSidecarName;
+      renderDriveLibrary(driveLibCache);
       driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(f.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
         body: JSON.stringify({ name: newName })
       }).then(function(){
-        toast('名前を変更しました。');
-        /* the saved cover follows the item to its new name */
-        var oldThumb = driveThumbNameFor(f.name), newThumb = driveThumbNameFor(newName);
-        if(oldThumb && newThumb && oldThumb !== newThumb && driveThumbFiles[oldThumb]){
-          return driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(driveThumbFiles[oldThumb].id), {
+        if(sidecar && newSidecarName && newSidecarName !== oldSidecarName){
+          return driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(sidecar.id), {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-            body: JSON.stringify({ name: newThumb })
+            body: JSON.stringify({ name: newSidecarName })
           }).then(function(){}, function(){});
         }
       }).then(function(){
-        driveRefreshLibrary();
+        toast('名前を変更しました。');
       }, function(){
+        f.name = oldName;
+        if(sidecar && oldSidecarName) sidecar.name = oldSidecarName;
+        renderDriveLibrary(driveLibCache);
         toast('名前を変更できませんでした。');
-        driveRefreshLibrary();
       });
-    }, function(){ driveRefreshLibrary(); });
+    });
   }
 
   function driveChangeCover(f){
@@ -13846,8 +14137,11 @@
       chain = chain.then(function(){ return localLibRegister(f); });
     });
     chain.then(function(){
+      /* the records on disk changed under the shelf: drop
+         the cached read so the next render re-reads them */
+      libLocalCache = null;
       var page = document.getElementById('libraryPage');
-      if(page && !page.hidden && libCurrentTab === 'local') renderLocalShelf();
+      if(page && !page.hidden && libCurrentTab === 'local') renderLocalShelf(false);
     }, function(){});
   }
   function localLibRegister(file){
@@ -13882,8 +14176,9 @@
      through pdf.js (already loaded by the time a PDF has
      been opened; if it cannot load — offline before any PDF
      was opened — the cover simply stays a placeholder until
-     a later render retries). Anything else (作業ファイル)
-     has no cover to render and keeps the placeholder. */
+     the shelf's 更新 button retries it). Anything else
+     (作業ファイル) has no cover to render and keeps the
+     placeholder. */
   function localLibMakeThumb(blob, mime, name){
     if(!blob) return Promise.resolve(null);
     var isPdf = mime === 'application/pdf' || /\.pdf$/i.test(name || '');
@@ -13936,81 +14231,118 @@
     }
     return Promise.resolve(null);
   }
-  function renderLocalShelf(){
+  /* the local shelf's cache: the records of the last IDB
+     read, the signature of what the grid currently shows,
+     and the object URLs handed to the cover <img>s, keyed
+     by record id. A plain reopen renders from the cache —
+     no IDB read, no DOM rebuild (see the signature check in
+     renderLocalGrid), the exact same object URLs — so the
+     covers never flicker or reload; only the 更新 button
+     (renderLocalShelf(true)) re-reads the store and retries
+     covers that are still missing */
+  var libLocalCache = null;
+  var libLocalShelfSig = '';
+  var libLocalThumbUrlCache = {};
+  function localThumbUrl(rec){
+    if(!rec.thumb) return null;
+    var c = libLocalThumbUrlCache[rec.id];
+    if(c && c.size === rec.thumb.size) return c.url;
+    if(c){ try{ URL.revokeObjectURL(c.url); }catch(e){} }
+    var url = URL.createObjectURL(rec.thumb);
+    libLocalThumbUrlCache[rec.id] = { size: rec.thumb.size, url: url };
+    return url;
+  }
+  function libLocalDropThumbUrl(id){
+    var c = libLocalThumbUrlCache[id];
+    if(c){
+      try{ URL.revokeObjectURL(c.url); }catch(e){}
+      delete libLocalThumbUrlCache[id];
+    }
+  }
+  function renderLocalShelf(force){
     var grid = document.getElementById('libLocalGrid');
     var status = document.getElementById('libLocalStatus');
     var empty = document.getElementById('libLocalEmpty');
     if(!grid) return;
-    libLocalThumbUrls.forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(e){} });
-    libLocalThumbUrls = [];
     if(!window.indexedDB){
       if(status) status.textContent = 'このブラウザでは、端末内ライブラリを使えません。';
       if(empty) empty.hidden = true;
       return;
     }
+    if(!force && libLocalCache){
+      renderLocalGrid(libLocalCache, false);
+      return;
+    }
     libIdbAll().then(function(recs){
       recs.sort(function(a, b){ return (b.addedAt || 0) - (a.addedAt || 0); });
-      while(grid.firstChild) grid.removeChild(grid.firstChild);
-      recs.forEach(function(rec){ grid.appendChild(localShelfCardEl(rec)); });
-      if(empty) empty.hidden = recs.length > 0;
-      if(status) status.textContent = recs.length ? '全' + recs.length + '件' : '';
-      /* covers that are still missing (a registration whose
-         thumbnail failed, an older record) are retried in
-         the background; a success stores the cover and
-         repaints the shelf once */
-      recs.forEach(function(rec){
-        if(rec.thumb) return;
-        localLibMakeThumb(rec.blob, rec.mime, rec.name).then(function(thumb){
-          if(!thumb) return;
-          rec.thumb = thumb;
-          libIdbPut(rec).then(function(){
-            var page = document.getElementById('libraryPage');
-            if(page && !page.hidden && libCurrentTab === 'local') renderLocalShelf();
+      libLocalCache = recs;
+      renderLocalGrid(recs, !!force);
+      if(force){
+        /* covers that are still missing (a registration whose
+           thumbnail failed, an older record) are retried
+           here — on the explicit 更新 only, never on a plain
+           reopen; a success stores the cover and repaints
+           the shelf once */
+        recs.forEach(function(rec){
+          if(rec.thumb) return;
+          localLibMakeThumb(rec.blob, rec.mime, rec.name).then(function(thumb){
+            if(!thumb) return;
+            rec.thumb = thumb;
+            libIdbPut(rec).then(function(){
+              var page = document.getElementById('libraryPage');
+              if(page && !page.hidden && libCurrentTab === 'local') renderLocalGrid(libLocalCache || recs, true);
+            }, function(){});
           }, function(){});
-        }, function(){});
-      });
+        });
+      }
     }, function(){
       if(status) status.textContent = '一覧を取得できませんでした。';
     });
   }
-  function localShelfCardEl(rec){
-    var thumbSrc = null;
-    if(rec.thumb){
-      thumbSrc = URL.createObjectURL(rec.thumb);
-      libLocalThumbUrls.push(thumbSrc);
+  function renderLocalGrid(recs, force){
+    var grid = document.getElementById('libLocalGrid');
+    var status = document.getElementById('libLocalStatus');
+    var empty = document.getElementById('libLocalEmpty');
+    if(!grid) return;
+    var sig = recs.map(function(r){
+      return r.id + ':' + (r.name || '') + ':' + (r.addedAt || 0) + ':' + (r.thumb ? r.thumb.size : 0);
+    }).join('|');
+    if(force || sig !== libLocalShelfSig || !grid.firstChild){
+      libLocalShelfSig = sig;
+      while(grid.firstChild) grid.removeChild(grid.firstChild);
+      recs.forEach(function(rec){ grid.appendChild(localShelfCardEl(rec)); });
     }
-    var built = libCardEl(rec.name, rec.mime, thumbSrc,
+    if(empty) empty.hidden = recs.length > 0;
+    if(status) status.textContent = recs.length ? '全' + recs.length + '件' : '';
+  }
+  function localShelfCardEl(rec){
+    var built = libCardEl(rec.name, rec.mime, localThumbUrl(rec),
       function(){ localLibOpenFile(rec); },
-      function(card){
-        libCardRenameUI(card, rec.name || '', function(newName){
-          rec.name = newName;
-          libIdbPut(rec).then(function(){
-            toast('名前を変更しました。');
-            renderLocalShelf();
-          }, function(){
-            toast('名前を変更できませんでした。');
-            renderLocalShelf();
-          });
-        }, function(){ renderLocalShelf(); });
-      },
+      function(){ localLibStartRename(rec); },
       function(){
         askYesNo('「' + (libraryDisplayName(rec.name) || '') + '」をこの端末から削除しますか？', function(){
           libIdbDelete(rec.id).then(function(){
             toast('削除しました。');
-            renderLocalShelf();
+            if(libLocalCache) libLocalCache = libLocalCache.filter(function(r){ return r.id !== rec.id; });
+            libLocalDropThumbUrl(rec.id);
+            renderLocalGrid(libLocalCache || [], true);
           }, function(){ toast('削除できませんでした。'); });
         }, { yesText: '削除', noText: 'キャンセル' });
       },
       function(){
         pickCoverImage(function(file){
           downscaleCoverBlob(file).then(function(tb){
+            var oldThumb = rec.thumb;
             rec.thumb = tb;
-            return libIdbPut(rec);
-          }).then(function(){
-            toast('表紙を変更しました。');
-            renderLocalShelf();
-          }, function(){
-            toast('表紙を変更できませんでした。');
+            libLocalDropThumbUrl(rec.id);
+            return libIdbPut(rec).then(function(){
+              toast('表紙を変更しました。');
+              renderLocalGrid(libLocalCache || [rec], true);
+            }, function(){
+              rec.thumb = oldThumb;
+              toast('表紙を変更できませんでした。');
+              renderLocalGrid(libLocalCache || [rec], true);
+            });
           });
         });
       });
@@ -14019,6 +14351,39 @@
     if(rec.addedAt) bits.push(fmtDateTime(new Date(rec.addedAt).toISOString()));
     built.meta.textContent = bits.join(' ・ ');
     return built.card;
+  }
+  /* a rename target is taken when another record on this
+     shelf already carries it: registration merges same-named
+     files in place, so renaming onto one would silently
+     overwrite that record the next time it is opened */
+  function localLibNameTaken(name, selfId){
+    var taken = false;
+    (libLocalCache || []).forEach(function(r){
+      if(r.id !== selfId && r.name === name) taken = true;
+    });
+    return taken;
+  }
+  function localLibStartRename(rec){
+    openRenameDialog(rec.name || '', function(base, joined){
+      return libNameCharError(base)
+        || (localLibNameTaken(joined, rec.id) ? '同じ名前のファイルがすでにあります。' : null);
+    }, function(newName){
+      if(newName === rec.name) return;
+      /* optimistic, like the drive shelf: the cached record
+         takes the new name and the shelf re-renders at once;
+         the IndexedDB put runs in the background and a
+         failure puts the old name back */
+      var oldName = rec.name;
+      rec.name = newName;
+      renderLocalGrid(libLocalCache || [rec], true);
+      libIdbPut(rec).then(function(){
+        toast('名前を変更しました。');
+      }, function(){
+        rec.name = oldName;
+        renderLocalGrid(libLocalCache || [rec], true);
+        toast('名前を変更できませんでした。');
+      });
+    });
   }
   /* opening a device copy routes it through the very same
      loaders a local pick uses, with both libraries' round
@@ -14105,7 +14470,7 @@
      has already put on stage */
   /* a saved preset becomes the fresh state's initial values;
      an autosaved work, when it is restored (automatically or
-     from the start card), overwrites them with its own */
+     from the 「開く」 tab), overwrites them with its own */
   applyPresetOnStartup();
   applyZoom();
   checkAutosaveOnStartup();
