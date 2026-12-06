@@ -1268,6 +1268,14 @@
     padding:7px 9px;min-height:2rem;
   }
   .lib-rename-row{display:flex;gap:5px;margin-top:6px}
+  .lib-drive-bar{margin:0 0 14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+  .lib-drive-bar[hidden]{display:none}
+  .lib-drive-status{font-size:12.5px;color:var(--ink-2);line-height:1.6;margin:0 0 10px}
+  .lib-drive-disc{justify-content:center;width:100%}
+  .lib-resume-wrap{margin:0 0 14px}
+  .lib-resume-wrap[hidden]{display:none}
+  .lib-resume-btn{width:100%;justify-content:center}
+  .lib-resume-meta{font-size:11.5px;color:var(--ink-2);margin:6px 2px 0;line-height:1.5}
   .start-library-btn{width:100%;justify-content:center;margin-top:12px}
 
   .grid{display:grid;grid-template-columns:1fr;gap:12px}
@@ -2094,11 +2102,12 @@
      redsheet-web folder's files, cover thumbnails from the
      Drive API) and 「この端末」 (copies of opened files kept
      in IndexedDB on this device, openable offline). A card
-     tap opens the file; each card also carries 名前変更 and
-     削除. While Drive is unlinked, the drive shelf shows a
-     連携 prompt in place of the grid. The drawer's own
-     Googleドライブ view keeps its list as before — this page
-     is the bookshelf, not a replacement for it. -->
+     tap opens the file; each card also carries 名前変更,
+     表紙変更 and 削除. While Drive is unlinked, the drive
+     shelf shows a 連携 prompt in place of the grid; while
+     linked it carries the connection status and 連携解除 —
+     the drawer's old Googleドライブ view is gone, and this
+     shelf is where Drive lives now. -->
 <div class="library-page" id="libraryPage" hidden role="dialog" aria-modal="true" aria-label="ライブラリ">
   <div class="library-head">
     <h2 class="library-title">ライブラリ</h2>
@@ -2119,6 +2128,15 @@
             Googleドライブと連携する
           </button>
           <p class="lib-note-sub" id="libDriveNoteSub"></p>
+        </div>
+        <div class="lib-drive-bar" id="libDriveBar" hidden>
+          <p class="lib-drive-status" id="driveStatus">連携していません。</p>
+          <button class="btn danger lib-drive-disc" type="button" id="driveDisconnectBtn" hidden>連携を解除する</button>
+          <p class="lib-resume-meta">連携は約1時間で期限切れになります。その場合は、もう一度連携してください（ファイルはドライブに残ります）。</p>
+        </div>
+        <div class="lib-resume-wrap" id="libDriveResumeWrap" hidden>
+          <button class="btn primary lib-resume-btn" type="button" id="libDriveResumeBtn">前回の続きを開く</button>
+          <p class="lib-resume-meta" id="libDriveResumeMeta"></p>
         </div>
         <p class="lib-status" id="libDriveStatus"></p>
         <div class="lib-grid" id="libDriveGrid"></div>
@@ -2167,11 +2185,6 @@
     <button class="menu-item" type="button" data-view="session">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>
       <span class="mi-label">作業の保存と再開</span>
-      <span class="mi-arrow" aria-hidden="true">›</span>
-    </button>
-    <button class="menu-item" type="button" data-view="drive">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.48A4 4 0 0 0 6 19h11.5Z"/></svg>
-      <span class="mi-label">Googleドライブ</span>
       <span class="mi-arrow" aria-hidden="true">›</span>
     </button>
     <button class="menu-item" type="button" id="menuLibraryBtn">
@@ -2318,33 +2331,6 @@
       <button class="btn" type="button" id="autosaveResumeBtn">自動保存した作業を再開する</button>
       <button class="btn danger" type="button" id="autosaveDeleteBtn">自動保存データを消す</button>
     </div>
-  </section>
-  </div>
-
-  <div class="drawer-view" id="view-drive" hidden>
-  <section class="card" aria-label="Googleドライブ連携">
-    <h3>Googleドライブ連携</h3>
-    <p class="hint">連携すると、開いたPDF・画像・作業ファイルがGoogleドライブの「redsheet-web」フォルダに自動で保存され、ライブラリから他の端末でも開けるようになります。連携中は、作業の自動保存もドライブに行われます。アプリが触れるのは「redsheet-web」フォルダの中だけです。</p>
-    <p class="docmeta" id="driveStatus">連携していません。</p>
-    <div class="export-btns">
-      <button class="btn primary" type="button" id="driveConnectBtn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.48A4 4 0 0 0 6 19h11.5Z"/></svg>
-        Googleドライブと連携する
-      </button>
-      <button class="btn danger" type="button" id="driveDisconnectBtn" hidden>
-        連携を解除する
-      </button>
-    </div>
-    <p class="hint" style="margin:8px 0 0">連携は約1時間で期限切れになります。その場合は、もう一度連携してください（ファイルはドライブに残ります）。</p>
-  </section>
-  <section class="card" id="driveLibraryCard" aria-label="ドライブのライブラリ" hidden>
-    <h3>ライブラリ</h3>
-    <p class="hint">「redsheet-web」フォルダの中身です。名前をタップすると、そのままアプリで開きます。名前変更と削除（ゴミ箱／完全削除）もここからできます。</p>
-    <div class="export-btns">
-      <button class="btn" type="button" id="driveRefreshBtn">一覧を更新する</button>
-    </div>
-    <div class="drive-list" id="driveFileList"></div>
-    <p class="docmeta" id="driveLibInfo"></p>
   </section>
   </div>
 
@@ -8127,13 +8113,12 @@
     file: document.getElementById('view-file'),
     export: document.getElementById('view-export'),
     session: document.getElementById('view-session'),
-    drive: document.getElementById('view-drive'),
     pages: document.getElementById('view-pages'),
     settings: document.getElementById('view-settings'),
     help: document.getElementById('view-help'),
     about: document.getElementById('view-about')
   };
-  var DRAWER_VIEW_TITLES = { file: 'ファイル', export: '書き出し', session: '作業の保存と再開', drive: 'Googleドライブ', pages: 'ページ管理', settings: '設定', help: '使い方', about: '情報' };
+  var DRAWER_VIEW_TITLES = { file: 'ファイル', export: '書き出し', session: '作業の保存と再開', pages: 'ページ管理', settings: '設定', help: '使い方', about: '情報' };
   /* the 情報 view shows the same version string as the menu
      footer's label; copy it across so the version only ever
      has to be updated in one place (the footer markup) */
@@ -8151,11 +8136,6 @@
     drawerBack.hidden = !name;
     drawerTitle.textContent = name ? DRAWER_VIEW_TITLES[name] : 'メニュー';
     drawer.scrollTop = 0;
-    /* opening the drive view re-reads the connection state
-       (a token may have expired while the drawer was closed)
-       and refreshes the library listing (syncDriveUI is a
-       hoisted function declaration from the drive section) */
-    if(name === 'drive') syncDriveUI();
   }
   menuList.querySelectorAll('[data-view]').forEach(function(b){
     b.addEventListener('click', function(){ showDrawerView(b.dataset.view); });
@@ -8997,8 +8977,8 @@
         }
       }
       refreshStripFull(true);
-      /* Googleドライブ連携中は、開いたファイルをそのまま
-         「redsheet-web」フォルダへ自動保存する (driveOnFilesOpened
+      /* Googleドライブ連携中は、開いた作業を作業ファイル
+         （JSON）として「redsheet-web」フォルダへ登録する (driveOnFilesOpened
          is a hoisted function declaration from the drive
          section; it is a no-op while unlinked, and files that
          were opened FROM the library skip the round trip) */
@@ -12839,11 +12819,14 @@
        - the library lists that folder: tapping a name opens
          the file straight into the app, and rename / delete
          (ゴミ箱 or 完全削除) happen in place;
-       - while linked with a live token, the autosave also
-         mirrors the same work JSON as the 端末内 autosave
+       - while linked with a live token, the autosave beat
+         keeps the work on Drive too: a work backed by a
+         library JSON item has THAT file's JSON updated in
+         place (no separate autosave file is written for it),
+         and only a work with no library item is mirrored
          into the folder as 「autosave_DegiAnkiConfig.json」,
-         so the work can be resumed on another device by
-         opening that file from the library there.
+         so it can still be resumed on another device from
+         there.
      Unlinked, offline, or with an expired token, every drive
      entry point quietly does nothing and the app behaves
      exactly as it did before this section existed. Sign-in
@@ -12867,6 +12850,105 @@
   var driveAutosaveBusy = false;
   var driveLastSig = null;        // signature of the work last mirrored to drive
   var driveLastSaveAt = null;     // ISO time of that mirror
+  var driveAutosaveFile = null;   // the autosave file from the last listing, if any (kept out of the file lists; see the resume button on the library shelf)
+  var driveThumbFiles = {};       // saved cover sidecars from the last listing, keyed by their file name (kept out of the lists; used as covers)
+  var driveLibraryName = null;    // this work's library JSON name on Drive (e.g. 教科書_DegiAnkiConfig.json); edits sync back to this same file
+  var driveLibrarySig = null;     // signature of the work last synced to driveLibraryName
+  var driveLibraryBusy = false;
+
+  /* ----- file-name display / rename helpers -----
+     The real file name always keeps its extension internally
+     (Drive PATCHes, IndexedDB records, downloads). Only the
+     DISPLAY strips it, and rename edits only the base part:
+     the original extension is re-attached automatically on
+     save, so a rename can never break a file by changing or
+     dropping its extension. An extension here is a final
+     dot + 1-or-more ASCII alphanumerics after a non-leading
+     dot (so 「2024.01.15メモ」 or a leading-dot name is not
+     mistaken for one). */
+  function splitFileName(name){
+    var s = name == null ? '' : String(name);
+    var dot = s.lastIndexOf('.');
+    if(dot <= 0 || dot === s.length - 1) return { base: s, ext: '' };
+    var extPart = s.slice(dot + 1);
+    if(/[^A-Za-z0-9]/.test(extPart)) return { base: s, ext: '' };
+    return { base: s.slice(0, dot), ext: s.slice(dot) };
+  }
+  function displayFileName(name){
+    if(name == null || name === '') return '';
+    var parts = splitFileName(name);
+    return parts.base || String(name);
+  }
+  function joinedFileName(baseInput, originalName){
+    var base = (baseInput == null ? '' : String(baseInput)).replace(/^\s+|\s+$/g, '');
+    if(!base) return '';
+    var ext = splitFileName(originalName || '').ext;
+    if(!ext) return base;
+    if(base.length >= ext.length && base.slice(-ext.length).toLowerCase() === ext.toLowerCase()) return base;
+    return base + ext;
+  }
+  function isDriveAutosaveFile(f){
+    return !!f && f.name === DRIVE_AUTOSAVE_NAME;
+  }
+  /* library display / rename: a session JSON item
+     (〜_DegiAnkiConfig.json) is shown and renamed by the
+     ORIGINAL file's base name — the _DegiAnkiConfig.json
+     suffix is part of its preserved suffix, exactly like an
+     extension, so it is never shown and never edited away */
+  function isSessionConfigName(name){
+    return /_DegiAnkiConfig\.json$/i.test(name || '');
+  }
+  function libraryDisplayName(name){
+    if(name == null || name === '') return '';
+    if(isSessionConfigName(name)) return String(name).replace(/_DegiAnkiConfig\.json$/i, '') || displayFileName(name);
+    return displayFileName(name);
+  }
+  function libraryJoinedName(baseInput, originalName){
+    var base = (baseInput == null ? '' : String(baseInput)).replace(/^\s+|\s+$/g, '');
+    if(!base) return '';
+    if(isSessionConfigName(originalName)){
+      base = base.replace(/_DegiAnkiConfig\.json$/i, '').replace(/_DegiAnkiConfig$/i, '').replace(/\.json$/i, '');
+      if(!base) return '';
+      return base + '_DegiAnkiConfig.json';
+    }
+    return joinedFileName(base, originalName);
+  }
+  /* the saved-cover sidecar for a library item: a small JPEG
+     in the same folder, named after the item. It is hidden
+     from the lists and its stored image is reused as the
+     cover on every display — covers are generated only when
+     none is saved yet (or a fresh registration / a manual
+     表紙変更 replaces it), never re-rendered per display. */
+  function driveThumbNameFor(itemName){
+    var base = libraryDisplayName(itemName || '');
+    base = base.replace(/[\\\/:*?"<>|]/g, '_').replace(/^[ .]+|[ .]+$/g, '');
+    if(!base) return null;
+    return base + '_DegiAnkiThumb.jpg';
+  }
+  function isDriveThumbFile(f){
+    return !!f && /_DegiAnkiThumb\.jpe?g$/i.test(f.name || '');
+  }
+  function syncDriveResumeUI(){
+    var wrap = document.getElementById('libDriveResumeWrap');
+    if(!wrap) return;
+    var has = !!(driveConnected() && driveAutosaveFile);
+    wrap.hidden = !has;
+    var btn = document.getElementById('libDriveResumeBtn');
+    if(btn) btn.disabled = !has;
+    var meta = document.getElementById('libDriveResumeMeta');
+    if(meta){
+      meta.textContent = !has ? '' : (driveAutosaveFile.modifiedTime
+        ? 'ドライブに保存された作業（' + fmtDateTime(driveAutosaveFile.modifiedTime) + '）を開きます。'
+        : 'ドライブに保存された作業を開きます。');
+    }
+  }
+  function driveResumeFromDrive(){
+    if(!driveAutosaveFile){
+      toast('ドライブに前回の作業がありません。');
+      return;
+    }
+    driveOpenFile(driveAutosaveFile);
+  }
 
   function driveConnected(){
     return !!driveToken && Date.now() < driveTokenExpiresAt;
@@ -12883,28 +12965,26 @@
     syncDriveUI();
   }
   function syncDriveUI(){
+    /* connection state now lives on the library page's drive
+       shelf (the drawer's Googleドライブ view is gone): the
+       shelf's bar carries the status and 連携解除 while
+       linked, and the unlinked 連携 prompt is syncLibDriveNote's */
     var st = document.getElementById('driveStatus');
-    if(!st) return;
-    var conn = document.getElementById('driveConnectBtn');
     var disc = document.getElementById('driveDisconnectBtn');
-    var lib = document.getElementById('driveLibraryCard');
-    if(driveConnected()){
-      st.textContent = '連携中です。開いたファイルは「redsheet-web」フォルダに自動で保存されます。' +
-        (driveLastSaveAt ? 'ドライブへの自動保存：' + fmtDateTime(driveLastSaveAt) + '。' : '');
-      conn.hidden = true;
-      disc.hidden = false;
-      lib.hidden = false;
-    } else {
-      st.textContent = driveExpired
-        ? '連携の有効期限が切れました。もう一度連携してください。'
-        : '連携していません。';
-      conn.hidden = false;
-      disc.hidden = true;
-      lib.hidden = true;
+    var bar = document.getElementById('libDriveBar');
+    var conn = driveConnected();
+    if(bar) bar.hidden = !conn;
+    if(disc) disc.hidden = !conn;
+    if(st){
+      st.textContent = conn
+        ? '連携中です。開いたファイルは作業ファイルとして「redsheet-web」フォルダに自動で保存されます。' +
+          (driveLastSaveAt ? 'ドライブへの自動保存：' + fmtDateTime(driveLastSaveAt) + '。' : '')
+        : (driveExpired ? '連携の有効期限が切れました。もう一度連携してください。' : '連携していません。');
     }
     /* the library page's drive shelf follows the same state
        (its 連携 prompt appears / clears with the connection) */
     syncLibDriveNote();
+    syncDriveResumeUI();
   }
 
   /* ----- sign-in (token model) ----- */
@@ -12963,11 +13043,10 @@
         toast('連携の準備ができませんでした。通信状態を確認して、もう一度お試しください。');
         return;
       }
-      try{ driveTokenClient.requestAccessToken({ prompt: '' }); }
+      try{ driveTokenClient.requestAccessToken(); }
       catch(e){ toast('連携できませんでした。もう一度お試しください。'); }
     });
   }
-  document.getElementById('driveConnectBtn').addEventListener('click', driveRequestConnect);
   document.getElementById('driveDisconnectBtn').addEventListener('click', function(){
     var tok = driveToken;
     driveToken = null;
@@ -13061,30 +13140,113 @@
   }
 
   /* ----- automatic library registration on open -----
-     Called from the two places a file genuinely opens: the
-     document loader (PDF / 画像) and the 作業ファイル loader
-     (JSON). Files opened FROM the library set the suppress
-     flag first (their bytes are already in the folder — and
-     even if the flag were missed, the same-name update in
-     driveUpload means no duplicate would appear). */
+     The library's canonical form is the 作業ファイル (session
+     JSON): opening a PDF / 画像 registers the CURRENT WORK as
+     one JSON — the same format as a manual session save, with
+     the source files embedded and every annotation included —
+     named after the original file (sessionConfigFilename:
+     教科書.pdf → 教科書_DegiAnkiConfig.json). Opening a session
+     JSON keeps that file's own name as the library name.
+     Files opened FROM the library skip the immediate upload
+     (their content is already on Drive), but the library name
+     is still recorded, so later edits sync back to the same
+     JSON on the autosave beat (see driveSyncLibrarySession,
+     called from driveAutosaveTick). Legacy raw PDF / 画像
+     files already on Drive are untouched by all of this:
+     they stay listed and openable exactly as before. */
   function driveOnFilesOpened(files){
-    if(driveSuppressUpload){ driveSuppressUpload = false; return; }
+    var candidate = null;
+    try{
+      if(files && files.length === 1 && /\.json$/i.test(files[0].name || '')) candidate = files[0].name;
+      else if(typeof sessionConfigFilename === 'function') candidate = sessionConfigFilename();
+    }catch(e){ candidate = null; }
+    if(candidate) driveLibraryName = candidate;
+    if(driveSuppressUpload){ driveSuppressUpload = false; driveLibrarySig = null; return; }
     if(!driveConnected() || !files || !files.length) return;
-    if(driveUploadBusy) return;
-    driveUploadBusy = true;
-    var chain = Promise.resolve();
-    var failed = false;
-    Array.prototype.slice.call(files).forEach(function(f){
-      chain = chain.then(function(){
-        return driveFindInFolder(f.name).then(function(found){
-          return driveUpload(f.name, f, found ? found.id : null);
-        }).then(function(){}, function(){ failed = true; });
-      });
+    driveLibrarySig = null;
+    driveSyncLibrarySession(true).then(function(ok){
+      if(ok === false) toast('ドライブへの保存に失敗したファイルがありました。');
     });
-    chain.then(function(){
-      driveUploadBusy = false;
-      if(failed) toast('ドライブへの保存に失敗したファイルがありました。');
-      else driveRefreshLibrary();
+  }
+  /* sync the current work to its library JSON: builds the
+     session JSON from the live pages (so it always carries
+     the latest marks / markers / pens / conversions), then
+     creates or updates the same-named file in the folder.
+     A signature check keeps unchanged work from being
+     re-uploaded on every beat. The saved cover sidecar is
+     ensured alongside: forceThumb (a fresh registration)
+     re-creates it from page 1; otherwise an existing saved
+     cover is reused as-is and one is generated only when
+     none has been saved yet. */
+  function driveSyncLibrarySession(forceThumb){
+    if(!driveConnected() || driveLibraryBusy || sessionBusy) return Promise.resolve(false);
+    /* only a work that actually corresponds to a library
+       JSON item syncs here: the name is recorded when a file
+       is opened (driveOnFilesOpened). A work without one —
+       restored from the 端末内 autosave, say — never gains a
+       library item from the autosave beat; the autosave-file
+       mirror in driveAutosaveTick covers it instead */
+    if(!driveLibraryName) return Promise.resolve(false);
+    if(!hasAutosavableWork()) return Promise.resolve(false);
+    var sig = null;
+    try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
+    if(sig && sig === driveLibrarySig) return Promise.resolve(true);
+    driveLibraryBusy = true;
+    var libName = driveLibraryName;
+    return buildSessionJsonBlob().then(function(blob){
+      return driveFindInFolder(libName).then(function(found){
+        return driveUpload(libName, blob, found ? found.id : null);
+      });
+    }).then(function(){
+      if(driveLibraryName === libName) driveLibrarySig = sig;
+      /* for a library-backed work this sync IS the drive
+         autosave, so the status readout's last-save time
+         follows it just like the autosave-file mirror's */
+      driveLastSaveAt = new Date().toISOString();
+      syncDriveUI();
+      return driveEnsureLibraryThumb(libName, !!forceThumb);
+    }).then(function(){
+      driveRefreshLibrary();
+      return true;
+    }, function(){
+      return false;
+    }).then(function(result){
+      driveLibraryBusy = false;
+      return result;
+    });
+  }
+  /* page 1 as a saved cover: rendered once from the first
+     page's source at cover size (localLibMakeThumb downscales
+     an image, or rasterises a PDF's first page, to a light
+     320px-wide JPEG) and uploaded as the item's sidecar.
+     When a sidecar already exists and this is not a fresh
+     registration, it is left exactly as it is — the saved
+     cover is reused, never re-generated per display. */
+  function driveMakeFirstPageThumb(){
+    if(!pages.length) return Promise.resolve(null);
+    var pg = pages[0];
+    if(pg.kind === 'pdf') return localLibMakeThumb(pg.srcBlob || null, 'application/pdf', pg.name);
+    if(pg.kind === 'image') return localLibMakeThumb(pg.srcBlob || null, pg.srcMime || 'image/jpeg', pg.name);
+    return Promise.resolve(null);
+  }
+  function driveEnsureLibraryThumb(libName, force){
+    var thumbName = driveThumbNameFor(libName);
+    if(!thumbName) return Promise.resolve();
+    return driveFindInFolder(thumbName).then(function(found){
+      if(found && !force) return null;
+      return driveMakeFirstPageThumb().then(function(tb){
+        if(!tb) return null;
+        return driveUpload(thumbName, tb, found ? found.id : null);
+      });
+    }).then(function(){}, function(){});
+  }
+  /* upload an already-downscaled blob as an item's saved
+     cover (the 表紙変更 flow for both raw and JSON items) */
+  function driveUploadCoverFor(f, thumbBlob){
+    var thumbName = driveThumbNameFor(f.name);
+    if(!thumbName || !thumbBlob) return Promise.reject(new Error('thumb'));
+    return driveFindInFolder(thumbName).then(function(found){
+      return driveUpload(thumbName, thumbBlob, found ? found.id : null);
     });
   }
 
@@ -13103,63 +13265,27 @@
       renderDriveLibrary((data && data.files) || []);
     }, function(){
       driveLibBusy = false;
-      var info = document.getElementById('driveLibInfo');
-      if(info) info.textContent = '一覧を取得できませんでした。';
       var shelfStatus = document.getElementById('libDriveStatus');
       if(shelfStatus && driveConnected()) shelfStatus.textContent = '一覧を取得できませんでした。';
     });
   }
-  document.getElementById('driveRefreshBtn').addEventListener('click', driveRefreshLibrary);
   function renderDriveLibrary(files){
-    var list = document.getElementById('driveFileList');
-    var info = document.getElementById('driveLibInfo');
-    if(!list) return;
-    while(list.firstChild) list.removeChild(list.firstChild);
-    if(!files.length){
-      var empty = document.createElement('p');
-      empty.className = 'drive-empty';
-      empty.textContent = 'まだファイルがありません。PDFや画像を開くと、ここに自動で保存されます。';
-      list.appendChild(empty);
-    }
-    files.forEach(function(f){ list.appendChild(driveItemEl(f)); });
-    if(info) info.textContent = files.length ? '全' + files.length + '件' : '';
-    /* the same listing also feeds the library page's
-       bookshelf grid (renderDriveShelf is a hoisted function
-       declaration from the library section) */
-    renderDriveShelf(files);
-  }
-  function driveItemEl(f){
-    var row = document.createElement('div');
-    row.className = 'drive-item';
-    var main = document.createElement('button');
-    main.type = 'button';
-    main.className = 'd-main';
-    var nm = document.createElement('span');
-    nm.className = 'd-name';
-    nm.textContent = f.name || '（名前なし）';
-    var meta = document.createElement('span');
-    meta.className = 'd-meta';
-    var bits = [];
-    if(f.size != null && f.size !== '') bits.push(fmtFileSize(Number(f.size)));
-    if(f.modifiedTime) bits.push(fmtDateTime(f.modifiedTime));
-    meta.textContent = bits.join(' ・ ');
-    main.appendChild(nm);
-    main.appendChild(meta);
-    main.addEventListener('click', function(){ driveOpenFile(f); });
-    var ren = document.createElement('button');
-    ren.type = 'button';
-    ren.className = 'd-act';
-    ren.textContent = '名前変更';
-    ren.addEventListener('click', function(){ driveStartRename(row, f); });
-    var del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'd-act danger';
-    del.textContent = '削除';
-    del.addEventListener('click', function(){ driveAskDelete(f); });
-    row.appendChild(main);
-    row.appendChild(ren);
-    row.appendChild(del);
-    return row;
+    /* the listing feeds only the library page's shelf now.
+       Two kinds of file never become items: the drive
+       autosave file (offered only through the shelf's
+       「前回の続きを開く」 button) and the saved-cover
+       sidecars (used as covers, via driveThumbFiles) */
+    var allFiles = files || [];
+    var visibleFiles = [];
+    driveAutosaveFile = null;
+    driveThumbFiles = {};
+    allFiles.forEach(function(f){
+      if(isDriveAutosaveFile(f)) driveAutosaveFile = f;
+      else if(isDriveThumbFile(f)) driveThumbFiles[f.name] = f;
+      else visibleFiles.push(f);
+    });
+    syncDriveResumeUI();
+    renderDriveShelf(visibleFiles);
   }
   /* opening a library file downloads it and routes it
      through the very same loaders a local pick uses — a
@@ -13190,51 +13316,11 @@
       toast('ドライブから開けませんでした。');
     });
   }
-  /* rename in place: the row itself turns into an input with
-     保存 / キャンセル, so no dialog has to leave the drawer */
-  function driveStartRename(row, f){
-    while(row.firstChild) row.removeChild(row.firstChild);
-    var input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'd-rename-input';
-    input.value = f.name || '';
-    input.setAttribute('aria-label', '新しい名前');
-    var save = document.createElement('button');
-    save.type = 'button';
-    save.className = 'd-act';
-    save.textContent = '保存';
-    var cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'd-act';
-    cancel.textContent = 'キャンセル';
-    cancel.addEventListener('click', function(){ driveRefreshLibrary(); });
-    save.addEventListener('click', function(){
-      var name = input.value.replace(/^\s+|\s+$/g, '');
-      if(!name){ toast('名前を入力してください。'); return; }
-      save.disabled = true;
-      driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(f.id), {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-        body: JSON.stringify({ name: name })
-      }).then(function(){
-        toast('名前を変更しました。');
-        driveRefreshLibrary();
-      }, function(){
-        save.disabled = false;
-        toast('名前を変更できませんでした。');
-      });
-    });
-    row.appendChild(input);
-    row.appendChild(save);
-    row.appendChild(cancel);
-    input.focus();
-    try{ input.setSelectionRange(input.value.length, input.value.length); }catch(e){}
-  }
   /* delete asks once, with the two depths side by side:
      はい = ゴミ箱 (recoverable in Drive), the alt button =
      完全に削除 (gone for good) */
   function driveAskDelete(f){
-    askYesNo('「' + (f.name || '') + '」を削除しますか？', function(){
+    askYesNo('「' + (libraryDisplayName(f.name) || '') + '」を削除しますか？', function(){
       driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(f.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
@@ -13252,14 +13338,19 @@
     } });
   }
 
-  /* ----- autosave mirror to drive -----
+  /* ----- autosave to drive -----
      The same session JSON the manual save and the IndexedDB
      autosave carry, assembled the same streaming way (one
-     source file's base64 at a time) and uploaded under a
-     fixed name, so each mirror overwrites the last instead
-     of piling up copies. Runs on a slow beat plus when the
-     tab goes hidden, and only while a token is live; a
-     failure just waits for the next beat. */
+     source file's base64 at a time). Where it lands depends
+     on the work: a work backed by a library JSON item (one
+     was opened, from the shelf or from disk) has THAT file
+     updated in place by driveSyncLibrarySession, and the
+     separate autosave file is not written for it at all;
+     any other work is mirrored under the fixed name
+     「autosave_DegiAnkiConfig.json」, each mirror overwriting
+     the last instead of piling up copies. Runs on a slow
+     beat plus when the tab goes hidden, and only while a
+     token is live; a failure just waits for the next beat. */
   function buildSessionJsonBlob(){
     var entries = collectSessionEntries();
     var headJson = JSON.stringify({
@@ -13299,20 +13390,40 @@
     if(!hasAutosavableWork()) return;
     var sig = null;
     try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
-    if(!sig || sig === driveLastSig) return;
+    if(!sig) return;
+    /* a work backed by a library JSON item autosaves into
+       that item's own file; only a work without one uses
+       the separate autosave file */
+    var libraryBacked = !!driveLibraryName;
+    if(libraryBacked ? (sig === driveLibrarySig) : (sig === driveLastSig)) return;
     driveAutosaveBusy = true;
-    buildSessionJsonBlob().then(function(blob){
-      return driveFindInFolder(DRIVE_AUTOSAVE_NAME).then(function(found){
-        return driveUpload(DRIVE_AUTOSAVE_NAME, blob, found ? found.id : null);
+    var chain = Promise.resolve();
+    if(!libraryBacked){
+      chain = chain.then(function(){
+        return buildSessionJsonBlob().then(function(blob){
+          return driveFindInFolder(DRIVE_AUTOSAVE_NAME).then(function(found){
+            return driveUpload(DRIVE_AUTOSAVE_NAME, blob, found ? found.id : null);
+          });
+        }).then(function(){
+          driveLastSig = sig;
+          driveLastSaveAt = new Date().toISOString();
+          syncDriveUI();
+        });
       });
-    }).then(function(){
-      driveLastSig = sig;
-      driveLastSaveAt = new Date().toISOString();
-      syncDriveUI();
+    }
+    /* the beat's other half: keep the work's own library
+       JSON up to date, so reopening it from the shelf
+       restores the latest annotations. For a library-backed
+       work this sync IS the autosave; for any other work
+       driveSyncLibrarySession quietly does nothing (it has
+       its own signature check and reuses the saved cover) */
+    chain.then(function(){
+      return driveSyncLibrarySession(false);
     }, function(){
-      /* retried on the next beat; a lapsed token has
-         already flipped the view via driveFetch */
-    }).then(function(){ driveAutosaveBusy = false; });
+      /* the autosave mirror failed; the library sync is
+         retried on the next beat either way */
+      return driveSyncLibrarySession(false);
+    }).then(function(){ driveAutosaveBusy = false; }, function(){ driveAutosaveBusy = false; });
   }
   setInterval(function(){ driveAutosaveTick(); }, 5000);
   document.addEventListener('visibilitychange', function(){
@@ -13414,6 +13525,7 @@
     openLibraryPage('drive');
   });
   document.getElementById('libDriveConnectBtn').addEventListener('click', driveRequestConnect);
+  document.getElementById('libDriveResumeBtn').addEventListener('click', driveResumeFromDrive);
 
   /* ----- shelf cards (shared shape) ----- */
   function libKindLabel(name, mime){
@@ -13428,7 +13540,7 @@
     ph.className = 'lib-cover-ph';
     var nm = document.createElement('span');
     nm.className = 'ph-name';
-    nm.textContent = name || '（名前なし）';
+    nm.textContent = libraryDisplayName(name) || '（名前なし）';
     ph.appendChild(nm);
     return ph;
   }
@@ -13436,7 +13548,7 @@
     var cover = document.createElement('button');
     cover.type = 'button';
     cover.className = 'lib-cover';
-    cover.setAttribute('aria-label', (name || 'ファイル') + 'を開く');
+    cover.setAttribute('aria-label', (libraryDisplayName(name) || 'ファイル') + 'を開く');
     var kind = document.createElement('span');
     kind.className = 'lib-kind';
     kind.textContent = libKindLabel(name, mime);
@@ -13462,15 +13574,15 @@
      pair. The three shelves' actions differ, so the card is
      assembled from callbacks; the meta element is handed
      back for the caller to fill. */
-  function libCardEl(name, mime, thumbSrc, onOpen, onRename, onDelete){
+  function libCardEl(name, mime, thumbSrc, onOpen, onRename, onDelete, onCover){
     var card = document.createElement('div');
     card.className = 'lib-card';
     card.appendChild(libCoverEl(name, mime, thumbSrc, onOpen));
     var nm = document.createElement('button');
     nm.type = 'button';
     nm.className = 'lib-name';
-    nm.textContent = name || '（名前なし）';
-    nm.title = name || '';
+    nm.textContent = libraryDisplayName(name) || '（名前なし）';
+    nm.title = libraryDisplayName(name) || '';
     nm.addEventListener('click', onOpen);
     card.appendChild(nm);
     var meta = document.createElement('div');
@@ -13483,15 +13595,44 @@
     ren.className = 'lib-act';
     ren.textContent = '名前変更';
     ren.addEventListener('click', function(){ onRename(card); });
+    acts.appendChild(ren);
+    if(onCover){
+      var cov = document.createElement('button');
+      cov.type = 'button';
+      cov.className = 'lib-act';
+      cov.textContent = '表紙変更';
+      cov.addEventListener('click', onCover);
+      acts.appendChild(cov);
+    }
     var del = document.createElement('button');
     del.type = 'button';
     del.className = 'lib-act danger';
     del.textContent = '削除';
     del.addEventListener('click', onDelete);
-    acts.appendChild(ren);
     acts.appendChild(del);
     card.appendChild(acts);
     return { card: card, meta: meta };
+  }
+  /* pick an image from the device for a custom cover: the
+     chosen image is downscaled to the same light saved-cover
+     size as an auto-generated one before it is stored */
+  function pickCoverImage(cb){
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.style.display = 'none';
+    input.addEventListener('change', function(){
+      var f = input.files && input.files[0];
+      if(input.parentNode) input.parentNode.removeChild(input);
+      if(f) cb(f);
+    });
+    document.body.appendChild(input);
+    input.click();
+    setTimeout(function(){ if(input.parentNode) input.parentNode.removeChild(input); }, 60000);
+  }
+  function downscaleCoverBlob(file){
+    return localLibMakeThumb(file, (file && file.type) || 'image/jpeg', (file && file.name) || 'cover.jpg')
+      .then(function(b){ return b || file; }, function(){ return file; });
   }
   /* rename in place on the card itself: the card's contents
      give way to an input with 保存 / キャンセル, mirroring the
@@ -13503,7 +13644,7 @@
     var input = document.createElement('input');
     input.type = 'text';
     input.className = 'lib-rename-input';
-    input.value = currentName;
+    input.value = libraryDisplayName(currentName || '');
     input.setAttribute('aria-label', '新しい名前');
     var row = document.createElement('div');
     row.className = 'lib-rename-row';
@@ -13517,8 +13658,9 @@
     cancel.textContent = 'キャンセル';
     cancel.addEventListener('click', onCancel);
     save.addEventListener('click', function(){
-      var name = input.value.replace(/^\s+|\s+$/g, '');
-      if(!name){ toast('名前を入力してください。'); return; }
+      var base = input.value.replace(/^\s+|\s+$/g, '');
+      if(!base){ toast('名前を入力してください。'); return; }
+      var name = libraryJoinedName(base, currentName || '');
       save.disabled = true;
       onSave(name);
     });
@@ -13545,6 +13687,8 @@
     if(sub) sub.textContent = (!conn && driveExpired)
       ? '連携の有効期限が切れています。もう一度連携してください。' : '';
     if(!conn){
+      driveAutosaveFile = null;
+      driveThumbFiles = {};
       var grid = document.getElementById('libDriveGrid');
       if(grid) while(grid.firstChild) grid.removeChild(grid.firstChild);
       var st = document.getElementById('libDriveStatus');
@@ -13552,6 +13696,7 @@
       var emp = document.getElementById('libDriveEmpty');
       if(emp) emp.hidden = true;
     }
+    syncDriveResumeUI();
   }
   function renderDriveShelf(files){
     if(!driveConnected()){ syncLibDriveNote(); return; }
@@ -13559,25 +13704,37 @@
     if(note) note.hidden = true;
     var grid = document.getElementById('libDriveGrid');
     if(!grid) return;
+    /* defensive: the autosave file never becomes a card,
+       even if a caller passes the raw listing */
+    var visibleFiles = (files || []).filter(function(f){ return !isDriveAutosaveFile(f) && !isDriveThumbFile(f); });
     while(grid.firstChild) grid.removeChild(grid.firstChild);
-    files.forEach(function(f){ grid.appendChild(driveShelfCardEl(f)); });
+    visibleFiles.forEach(function(f){ grid.appendChild(driveShelfCardEl(f)); });
     var emp = document.getElementById('libDriveEmpty');
-    if(emp) emp.hidden = files.length > 0;
+    if(emp) emp.hidden = visibleFiles.length > 0;
     var st = document.getElementById('libDriveStatus');
-    if(st) st.textContent = files.length ? '全' + files.length + '件' : '';
+    if(st) st.textContent = visibleFiles.length ? '全' + visibleFiles.length + '件' : '';
+    syncDriveResumeUI();
   }
   function driveShelfCardEl(f){
     var thumb = null;
-    if(f.thumbnailLink){
-      /* Drive's default thumbnail is =s220; the cover shows
-         larger than that, so ask the same link for =s400 —
-         a link without the size suffix is used as it came */
+    /* the saved cover sidecar wins: it is the cover that was
+       stored for this item (page 1, or a 表紙変更 image), and
+       it is reused as-is on every display. A session JSON
+       item has no meaningful Drive thumbnail of its own, so
+       without a saved cover it gets the placeholder; a legacy
+       raw PDF / 画像 keeps using Drive's thumbnail of the
+       file itself, as before */
+    var sidecar = driveThumbFiles[driveThumbNameFor(f.name) || ''];
+    if(sidecar && sidecar.thumbnailLink){
+      thumb = sidecar.thumbnailLink.replace(/=s\d+(-[a-z0-9]+)?$/i, '=s400');
+    } else if(!/\.json$/i.test(f.name || '') && f.thumbnailLink){
       thumb = f.thumbnailLink.replace(/=s\d+(-[a-z0-9]+)?$/i, '=s400');
     }
     var built = libCardEl(f.name, f.mimeType, thumb,
       function(){ driveOpenFile(f); },
       function(card){ libDriveStartRename(card, f); },
-      function(){ driveAskDelete(f); });
+      function(){ driveAskDelete(f); },
+      function(){ driveChangeCover(f); });
     var bits = [];
     if(f.size != null && f.size !== '') bits.push(fmtFileSize(Number(f.size)));
     if(f.modifiedTime) bits.push(fmtDateTime(f.modifiedTime));
@@ -13592,12 +13749,36 @@
         body: JSON.stringify({ name: newName })
       }).then(function(){
         toast('名前を変更しました。');
+        /* the saved cover follows the item to its new name */
+        var oldThumb = driveThumbNameFor(f.name), newThumb = driveThumbNameFor(newName);
+        if(oldThumb && newThumb && oldThumb !== newThumb && driveThumbFiles[oldThumb]){
+          return driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(driveThumbFiles[oldThumb].id), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+            body: JSON.stringify({ name: newThumb })
+          }).then(function(){}, function(){});
+        }
+      }).then(function(){
         driveRefreshLibrary();
       }, function(){
         toast('名前を変更できませんでした。');
         driveRefreshLibrary();
       });
     }, function(){ driveRefreshLibrary(); });
+  }
+
+  function driveChangeCover(f){
+    if(!driveConnected()){ toast('連携の有効期限が切れています。もう一度連携してください。'); return; }
+    pickCoverImage(function(file){
+      downscaleCoverBlob(file).then(function(tb){
+        return driveUploadCoverFor(f, tb);
+      }).then(function(){
+        toast('表紙を変更しました。');
+        driveRefreshLibrary();
+      }, function(){
+        toast('表紙を変更できませんでした。');
+      });
+    });
   }
 
   /* ----- この端末 shelf (IndexedDB) ----- */
@@ -13684,14 +13865,19 @@
       /* stored as a plain Blob slice; the record's own mime
          field is what the copy is reopened with */
       rec.blob = file.slice(0, file.size);
+      var hadThumb = !!rec.thumb;
       return libIdbPut(rec).then(function(){
+        /* a saved cover is reused, not re-generated: only a
+           record with no cover yet gets one rendered (once)
+           from its first page and stored */
+        if(hadThumb) return null;
         return localLibMakeThumb(rec.blob, rec.mime, rec.name).then(function(thumb){
           if(thumb){ rec.thumb = thumb; return libIdbPut(rec); }
         }, function(){});
       });
     }, function(){});
   }
-  /* the local cover: an image downscaled to a 360px-wide
+  /* the local cover: an image downscaled to a 320px-wide
      JPEG, a PDF's first page rasterised at the same width
      through pdf.js (already loaded by the time a PDF has
      been opened; if it cannot load — offline before any PDF
@@ -13709,7 +13895,7 @@
       }).then(function(doc){
         return doc.getPage(1).then(function(page){
           var base = page.getViewport({ scale: 1 });
-          var vp = page.getViewport({ scale: 360 / (base.width || 360) });
+          var vp = page.getViewport({ scale: 320 / (base.width || 320) });
           var canvas = document.createElement('canvas');
           canvas.width = Math.max(1, Math.round(vp.width));
           canvas.height = Math.max(1, Math.round(vp.height));
@@ -13719,7 +13905,7 @@
           return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function(){
             try{ doc.destroy(); }catch(e){}
             return new Promise(function(res){
-              if(canvas.toBlob) canvas.toBlob(function(b){ res(b || null); }, 'image/jpeg', 0.85);
+              if(canvas.toBlob) canvas.toBlob(function(b){ res(b || null); }, 'image/jpeg', 0.8);
               else res(null);
             });
           });
@@ -13734,13 +13920,13 @@
           try{
             var w = img.naturalWidth || 0, h = img.naturalHeight || 0;
             if(!w || !h){ URL.revokeObjectURL(url); resolve(null); return; }
-            var scale = Math.min(1, 360 / w);
+            var scale = Math.min(1, 320 / w);
             var canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.round(w * scale));
             canvas.height = Math.max(1, Math.round(h * scale));
             canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
             URL.revokeObjectURL(url);
-            if(canvas.toBlob) canvas.toBlob(function(b){ resolve(b || null); }, 'image/jpeg', 0.85);
+            if(canvas.toBlob) canvas.toBlob(function(b){ resolve(b || null); }, 'image/jpeg', 0.8);
             else resolve(null);
           }catch(e){ URL.revokeObjectURL(url); resolve(null); }
         };
@@ -13808,12 +13994,25 @@
         }, function(){ renderLocalShelf(); });
       },
       function(){
-        askYesNo('「' + (rec.name || '') + '」をこの端末から削除しますか？', function(){
+        askYesNo('「' + (libraryDisplayName(rec.name) || '') + '」をこの端末から削除しますか？', function(){
           libIdbDelete(rec.id).then(function(){
             toast('削除しました。');
             renderLocalShelf();
           }, function(){ toast('削除できませんでした。'); });
         }, { yesText: '削除', noText: 'キャンセル' });
+      },
+      function(){
+        pickCoverImage(function(file){
+          downscaleCoverBlob(file).then(function(tb){
+            rec.thumb = tb;
+            return libIdbPut(rec);
+          }).then(function(){
+            toast('表紙を変更しました。');
+            renderLocalShelf();
+          }, function(){
+            toast('表紙を変更できませんでした。');
+          });
+        });
       });
     var bits = [];
     if(rec.size != null) bits.push(fmtFileSize(Number(rec.size)));
