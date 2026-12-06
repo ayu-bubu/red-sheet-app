@@ -40,7 +40,19 @@
     document.documentElement.setAttribute('data-startup-auto', 'pending');
   }
 </script>
-<link rel="icon" href="data:," />
+<link rel="icon" type="image/png" href="icon-192.png" type="image/png" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<!-- PWA manifest: lets the app be added to the home screen and
+     launched full-screen like a native app. The icons are the
+     provisional design the user picked (the menu header's red
+     sheet mark + 「デジ暗記」 on white); swapping in the final
+     artwork later only means replacing the PNGs in assets/. -->
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="theme-color" content="#ffffff" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="デジ暗記" />
 <title>赤シートアプリ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -828,7 +840,7 @@
   }
   body.lefty .drawer.open{transform:translateX(0)}
   /* the drawer head and the menu list mirror too, so the
-     close / theme buttons sit on the drawer's left edge and
+     theme / info buttons sit on the drawer's left edge and
      each entry's arrow points out toward the left */
   body.lefty .drawer-head{flex-direction:row-reverse}
   body.lefty .drawer-head h2{text-align:right}
@@ -873,19 +885,64 @@
   .drawer>*{flex:none}
   .drawer-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
   .drawer-head h2{font-size:16px;margin:0;font-weight:800;flex:1}
-  .drawer-close{
-    width:40px;height:40px;border-radius:50%;border:1px solid var(--line);
-    background:var(--panel);color:var(--ink);font-size:18px;font-weight:800;line-height:1;
+  /* ---------- menu brand header （デジ暗記） ----------
+     Sits at the very top of the drawer, above the drawer
+     head, as the menu's header. A miniature red sheet —
+     the same red film and grip pill the sheets on the
+     document wear — sits beside the name, so the header
+     reads as this app's own mark rather than a generic
+     title bar. 「デジ」 carries the sheet red; 「暗記」
+     stays in the normal ink colour, keeping the contrast
+     between the katakana and the kanji that makes the
+     name read as a logo. It is a plain flex child of the
+     drawer like the head below it, so it scrolls away
+     with the rest of a long view. At its right edge sits
+     the ✕ close button, icon only. */
+  .menu-brand{
+    display:flex;align-items:center;justify-content:center;gap:10px;
+    padding:9px 8px 9px;margin-bottom:10px;position:relative;
+    border-bottom:1px solid var(--line);
   }
-  /* theme (moon) button: sits at the top-right of the drawer
-     head, just left of the close button. It only ever switches
-     between light and dark (see the theme section in the
-     script); the icon follows the CURRENT appearance — a moon
-     while light (tap for dark), a sun while dark (tap for
-     light) — swapped purely by CSS on the data-theme attribute */
+  .menu-brand-mark{
+    width:34px;height:26px;border-radius:6px;flex:none;position:relative;
+    background:var(--red);
+    box-shadow:0 0 0 1.5px rgba(150,0,10,.45), 0 2px 6px rgba(120,0,0,.18);
+  }
+  .menu-brand-mark::after{
+    content:"";position:absolute;left:50%;top:5px;transform:translateX(-50%);
+    width:14px;height:3.5px;border-radius:99px;background:rgba(120,0,0,.45);
+  }
+  .menu-brand-name{
+    font-size:27px;font-weight:800;line-height:1.1;letter-spacing:.06em;color:var(--ink);
+  }
+  .menu-brand-name .brand-accent{color:var(--red)}
+  /* the ✕ close button at the header's right edge: icon only —
+     no circle background, no outline — absolutely placed so
+     the centred brand name does not shift. It used to sit in
+     the drawer head below and swapped places with the 「？」
+     info button, which lives down there now. In left-handed
+     mode the drawer mirrors, so the button sits at the left
+     edge instead. */
+  .menu-brand-close{
+    position:absolute;right:2px;top:50%;transform:translateY(-50%);
+    width:38px;height:38px;border:0;background:transparent;box-shadow:none;
+    color:var(--ink);font-size:19px;font-weight:800;line-height:1;padding:0;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  .menu-brand-close:active{color:var(--ink-2)}
+  body.lefty .menu-brand-close{right:auto;left:2px}
+  /* theme (moon) button: sits in the drawer head's right-hand
+     row, icon only with no circle background, with the 情報
+     (i) shortcut to its RIGHT (see .info-btn below) — the moon
+     on the left of the pair, info at the row's right edge. It
+     only ever switches between light
+     and dark (see the theme section in the script); the icon
+     follows the CURRENT appearance — a moon while light (tap
+     for dark), a sun while dark (tap for light) — swapped
+     purely by CSS on the data-theme attribute */
   .theme-btn{
-    width:40px;height:40px;border-radius:50%;border:1px solid var(--line);flex:none;
-    background:var(--panel);color:var(--ink);padding:0;position:relative;
+    width:40px;height:40px;border:0;flex:none;
+    background:transparent;box-shadow:none;color:var(--ink);padding:0;position:relative;
     display:inline-flex;align-items:center;justify-content:center;
   }
   /* both icons are stacked in the button's centre and cross-fade
@@ -902,6 +959,21 @@
   @media (prefers-reduced-motion: reduce){
     .theme-btn svg{transition:none}
   }
+  /* info (i) button: sits at the right edge of the drawer
+     head's right-hand row, directly to the right of the theme
+     (moon) button — icon only, no
+     circle background, exactly like it. Tapping it opens the
+     情報 view (wired in the drawer-navigation section of the
+     script). It used to also appear as a labelled entry in
+     the menu's bottom group; the icon-only shortcut here is
+     the one entry point now. */
+  .info-btn{
+    width:40px;height:40px;border:0;flex:none;
+    background:transparent;box-shadow:none;color:var(--ink);padding:0;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  .info-btn svg{width:20px;height:20px}
+  .info-btn:active{color:var(--ink-2)}
   /* theme picker in settings （その他）: three options in one
      segmented row — ライト / ダーク / システムの設定.
      The picked one fills red like the other active controls */
@@ -912,16 +984,34 @@
   }
   .seg button.sel{background:var(--red);border-color:var(--red);color:#fff}
   .drawer-back{
-    width:40px;height:40px;border-radius:50%;border:1px solid var(--line);flex:none;
-    background:var(--panel);color:var(--ink);font-size:20px;font-weight:800;line-height:1;
+    width:40px;height:40px;border:0;flex:none;
+    background:transparent;box-shadow:none;color:var(--ink);font-size:24px;font-weight:800;line-height:1;padding:0;
+    display:inline-flex;align-items:center;justify-content:center;
   }
+  .drawer-back:active{color:var(--ink-2)}
   .drawer [hidden]{display:none !important}
   /* ---------- drawer menu list ----------
-     The hamburger menu opens on this list of five entries; each
+     The hamburger menu opens on this list of entries; each
      entry swaps the drawer body to its own section (a "view"
      below) — ページ管理 included, so every entry appears with
      exactly the same motion. */
   .menu-list{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+  /* group divider in the menu list: above it sit the
+     loading-side entries （ファイル / 書き出し / 作業の保存と
+     再開 — getting material in and keeping it), below it the
+     adjustment-side entries used afterwards （ページ管理 /
+     設定）. The line is the same hairline the brand header
+     wears (--line), and the air around it is deliberately
+     wider than the list's own 8px item gap, so the two
+     groups read as two groups rather than one long list */
+  .menu-divider{border-top:1px solid var(--line);margin:12px 2px}
+  /* bottom group of the menu （使い方）: split out of the
+     main list and pinned just above the version footer, so the
+     everyday entries stay grouped at the top and the reference
+     entry sits quietly at the bottom of the drawer. （情報 is
+     not here: it is the icon-only button in the drawer head,
+     beside the theme button — see .info-btn above.) */
+  .menu-sub-list{margin-top:auto;padding-top:18px}
   .menu-item{
     display:flex;align-items:center;gap:12px;width:100%;text-align:left;
     background:var(--panel);border:1px solid var(--line);border-radius:12px;
@@ -1120,6 +1210,11 @@
      shown only while the menu list itself is shown (see
      showDrawerView in the script) */
   .version-label{font-size:12px;font-weight:700;color:var(--ink-2);text-align:right;margin:0;letter-spacing:.03em}
+  /* version line inside the 情報 view: a touch larger and bolder
+     than the footer's label, since here it is the content itself.
+     The text is copied in from the footer's label by the script
+     (see the drawer navigation section), so the two never drift */
+  .about-version{font-size:15px;font-weight:800;margin:2px 0 0;letter-spacing:.03em}
   /* bottom row of the menu list view: the last autosave time
      sits at the bottom-left in the same small muted style as
      the version label at the bottom-right. margin-top:auto on
@@ -1128,9 +1223,8 @@
      shown (see showDrawerView in the script), and the time
      itself appears only once an autosave exists (see
      syncAutosaveUI) */
-  .menu-footer{display:flex;align-items:center;gap:12px;margin:auto 2px 0;padding-top:16px;flex:none}
-  .autosave-time{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:var(--ink-2);letter-spacing:.03em;margin:0;margin-right:auto;font-variant-numeric:tabular-nums}
-  .autosave-time svg{width:13px;height:13px;flex:none}
+  .menu-footer{display:flex;align-items:center;gap:12px;margin:12px 2px 0;padding-top:4px;flex:none}
+  .autosave-time{font-size:12px;font-weight:700;color:var(--ink-2);letter-spacing:.03em;margin:0;margin-right:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
   .view-title{font-size:15px;font-weight:800;margin:2px 2px 0}
   .rowbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   .rowbtns .btn{flex:1 1 auto;justify-content:center}
@@ -1867,6 +1961,11 @@
 <!-- ===== drawer ===== -->
 <div class="backdrop" id="backdrop"></div>
 <aside class="drawer" id="drawer" aria-label="メニュー" aria-hidden="true">
+  <div class="menu-brand" aria-label="デジ暗記">
+    <span class="menu-brand-mark" aria-hidden="true"></span>
+    <span class="menu-brand-name"><span class="brand-accent">デジ</span>暗記</span>
+    <button class="menu-brand-close" type="button" id="drawerClose" aria-label="メニューを閉じる">✕</button>
+  </div>
   <div class="drawer-head">
     <button class="drawer-back" type="button" id="drawerBack" aria-label="メニューに戻る" hidden>‹</button>
     <h2 id="drawerTitle">メニュー</h2>
@@ -1874,7 +1973,9 @@
       <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
     </button>
-    <button class="drawer-close" type="button" id="drawerClose" aria-label="メニューを閉じる">✕</button>
+    <button class="info-btn" type="button" id="brandInfoBtn" aria-label="情報">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="M12 11.2v4.8"/><path d="M12 7.7h.01"/></svg>
+    </button>
   </div>
 
   <nav class="menu-list" id="menuList" aria-label="メニュー項目">
@@ -1893,6 +1994,7 @@
       <span class="mi-label">作業の保存と再開</span>
       <span class="mi-arrow" aria-hidden="true">›</span>
     </button>
+    <div class="menu-divider" role="separator" aria-hidden="true"></div>
     <button class="menu-item" type="button" id="menuPagesBtn" data-view="pages">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
       <span class="mi-label">ページ管理</span>
@@ -1904,6 +2006,9 @@
       <span class="mi-label">設定</span>
       <span class="mi-arrow" aria-hidden="true">›</span>
     </button>
+  </nav>
+
+  <nav class="menu-list menu-sub-list" id="menuSubList" aria-label="使い方">
     <button class="menu-item" type="button" data-view="help">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
       <span class="mi-label">使い方</span>
@@ -1913,10 +2018,9 @@
 
   <div class="menu-footer" id="menuFooter">
     <p class="autosave-time" id="menuAutosaveTime" hidden>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M12 7v5l3 2"/></svg>
       <span id="menuAutosaveTimeText"></span>
     </p>
-    <p class="version-label" id="menuVersion">indev 2.2</p>
+    <p class="version-label" id="menuVersion">indev 2.3</p>
   </div>
 
   <div class="drawer-view" id="view-file" hidden>
@@ -2356,6 +2460,29 @@
     </div>
     <p class="note">iPhoneの写真が開けない場合は、写真アプリでスクリーンショットを撮るか、JPEGで書き出してから読み込んでみてください。</p>
     <p class="note">ファイルはこの端末の中だけで処理され、どこにも送信されません。</p>
+  </section>
+  </div>
+
+  <div class="drawer-view" id="view-about" hidden>
+  <section class="card" aria-label="バージョン情報">
+    <h3>バージョン情報</h3>
+    <p class="about-version" id="aboutVersion">indev 2.3</p>
+  </section>
+  <section class="card" aria-label="プライバシーについて">
+    <h3>プライバシーについて</h3>
+    <p class="note">開いたPDFや画像などのファイルは、この端末の中だけで処理され、サーバーへ送信されることはありません。また、画像を読み込むときは、位置情報などのメタデータを可能な範囲で取り除いてから読み込みます。</p>
+  </section>
+  <section class="card" aria-label="自動保存について">
+    <h3>自動保存について</h3>
+    <p class="note">自動保存のデータは、このブラウザの中に保存されます。ブラウザや端末の判断でデータが消えてしまうことがあるため、大切な作業は「作業の保存と再開」からファイルとしても保存しておくことをおすすめします。</p>
+  </section>
+  <section class="card" aria-label="使用している技術">
+    <h3>使用している技術</h3>
+    <p class="note">PDFの表示には PDF.js を、文字の表示には M PLUS Rounded 1c フォントを使用しています。PDF.js は Apache License 2.0、M PLUS Rounded 1c は SIL Open Font License 1.1 のもとで提供されています。</p>
+  </section>
+  <section class="card" aria-label="ライセンスについて">
+    <h3>ライセンスについて</h3>
+    <p class="note">このアプリのソースコードは、動作を確認できるよう、透明性のために公開しています。ただし、ソースコードやこのアプリ自体の再配布、および改変したものの再公開は許可していません。</p>
   </section>
   </div>
 </aside>
@@ -7773,11 +7900,12 @@
   /* ---------- drawer menu navigation ----------
      The drawer body is either the menu list (name = null) or one
      section "view" （ファイル / 書き出し / 作業の保存と再開 /
-     ページ管理 / 設定 / 使い方）; the header title follows the view and a back button
+     ページ管理 / 設定 / 使い方 / 情報）; the header title follows the view and a back button
      appears in section views. ページ管理 is an ordinary view like
      the rest — it used to open a separate side panel instead,
      whose extra slide-in motion set it apart from the others. */
   var menuList = document.getElementById('menuList');
+  var menuSubList = document.getElementById('menuSubList');
   var menuFooter = document.getElementById('menuFooter');
   var drawerTitle = document.getElementById('drawerTitle');
   var drawerBack = document.getElementById('drawerBack');
@@ -7787,11 +7915,18 @@
     session: document.getElementById('view-session'),
     pages: document.getElementById('view-pages'),
     settings: document.getElementById('view-settings'),
-    help: document.getElementById('view-help')
+    help: document.getElementById('view-help'),
+    about: document.getElementById('view-about')
   };
-  var DRAWER_VIEW_TITLES = { file: 'ファイル', export: '書き出し', session: '作業の保存と再開', pages: 'ページ管理', settings: '設定', help: '使い方' };
+  var DRAWER_VIEW_TITLES = { file: 'ファイル', export: '書き出し', session: '作業の保存と再開', pages: 'ページ管理', settings: '設定', help: '使い方', about: '情報' };
+  /* the 情報 view shows the same version string as the menu
+     footer's label; copy it across so the version only ever
+     has to be updated in one place (the footer markup) */
+  document.getElementById('aboutVersion').textContent =
+    document.getElementById('menuVersion').textContent;
   function showDrawerView(name){
     menuList.hidden = !!name;
+    menuSubList.hidden = !!name;
     /* the footer row (last autosave time at the left, version
        label at the right) belongs to the menu list view: it
        sits at the drawer's bottom there, and is hidden while
@@ -7805,6 +7940,16 @@
   menuList.querySelectorAll('[data-view]').forEach(function(b){
     b.addEventListener('click', function(){ showDrawerView(b.dataset.view); });
   });
+  /* the bottom group （使い方） lives in its own list
+     pinned above the version footer; its entries open their
+     views exactly like the main list's entries */
+  menuSubList.querySelectorAll('[data-view]').forEach(function(b){
+    b.addEventListener('click', function(){ showDrawerView(b.dataset.view); });
+  });
+  /* the 情報 shortcut is the icon-only button in the drawer
+     head, in the right-hand row beside the theme (moon)
+     button; it opens its view exactly like a menu entry */
+  document.getElementById('brandInfoBtn').addEventListener('click', function(){ showDrawerView('about'); });
   drawerBack.addEventListener('click', function(){ showDrawerView(null); });
 
   /* ---------- zoom (buttons + pinch) + pan ---------- */
@@ -9110,10 +9255,20 @@
   document.getElementById('exportResultBackdrop').addEventListener('click', function(e){
     if(e.target === this) hideExportResult();
   });
-  function stampFilename(){
-    var d = new Date();
-    function p2(n){ return (n < 10 ? '0' : '') + n; }
-    return d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes());
+  /* Export file names follow the source document: the base
+     is a page's original file name (its extension dropped,
+     and characters a file system cannot use replaced with
+     _), and the suffix says what was written — _merged when
+     焼き込む要素 is なし（ページのみ）, _DegiAnki for every
+     other choice. The PDF export is named after its first
+     page; the image export after the page being saved. */
+  function exportFilename(page, ext){
+    var raw = (page && page.name) ? String(page.name) : '';
+    var base = raw.replace(/\.[^.]+$/, '');
+    base = base.replace(/[\\\/:*?"<>|]/g, '_').replace(/^[ .]+|[ .]+$/g, '');
+    if(!base) base = '赤シート';
+    var none = document.getElementById('exportTarget').value === 'none';
+    return base + (none ? '_merged' : '_DegiAnki') + ext;
   }
   /* Paint the chosen annotation elements over an export canvas.
      Geometry comes from the same % coordinates the on-screen
@@ -9333,7 +9488,7 @@
     chain.then(function(){
       var blob = writer.finish();
       setExportBusy(false);
-      showExportResult(blob, '赤シート_' + stampFilename() + '.pdf', 'pdf');
+      showExportResult(blob, exportFilename(pages[0], '.pdf'), 'pdf');
       toast('PDFを作成しました（全' + pages.length + 'ページ／焼き込む要素：' + targetName + '）。');
     }).catch(function(){
       setExportBusy(false);
@@ -9350,7 +9505,7 @@
     setExportBusy(true);
     toast('画像を作成しています…');
     renderExportCanvas(page, opts).then(function(canvas){
-      var filename = '赤シート_ページ' + pageNo + '_' + stampFilename() + '.png';
+      var filename = exportFilename(page, '.png');
       if(canvas.toBlob){
         canvas.toBlob(function(blob){
           setExportBusy(false);
@@ -11572,6 +11727,20 @@
     var btn = document.getElementById('saveSessionBtn');
     if(btn) btn.disabled = busy;
   }
+  /* Export name for a saved session file: the first page's
+     source file name (its extension dropped, and characters
+     a file system cannot use replaced with _) followed by
+     _DegiAnkiConfig.json — e.g. 教科書.pdf on page 1 saves as
+     教科書_DegiAnkiConfig.json, so a config file is named
+     after the document it belongs to. Falls back to a
+     generic base when the first page has no usable name. */
+  function sessionConfigFilename(){
+    var raw = (pages.length && pages[0] && pages[0].name) ? String(pages[0].name) : '';
+    var base = raw.replace(/\.[^.]+$/, '');
+    base = base.replace(/[\\\/:*?"<>|]/g, '_').replace(/^[ .]+|[ .]+$/g, '');
+    if(!base) base = '赤シート作業';
+    return base + '_DegiAnkiConfig.json';
+  }
   function saveSession(){
     if(sessionBusy) return;
     if(!pages.length){ toast('保存するページがありません。'); return; }
@@ -11619,7 +11788,7 @@
       var blob = new Blob(parts, { type: 'application/json' });
       setSessionBusy(false);
       document.getElementById('sessionInfo').textContent = '全' + pages.length + 'ページを保存ファイルにまとめました（' + fmtFileSize(blob.size) + '）。';
-      showExportResult(blob, '赤シート作業_' + stampFilename() + '.json', 'session');
+      showExportResult(blob, sessionConfigFilename(), 'session');
       toast('保存ファイルを作成しました。');
     }).catch(function(){
       clearSessTags();
@@ -12273,13 +12442,15 @@
     var del = document.getElementById('autosaveDeleteBtn');
     if(del) del.disabled = !autosaveExists;
     /* the menu footer's last-autosave readout (bottom-left,
-       next to the version label): clock icon + HH:MM:SS of the
-       most recent save, shown only while an autosave exists */
+       next to the version label): the word 自動保存 + HH:MM:SS
+       of the most recent save, shown only while an autosave
+       exists (the word keeps it from reading as the current
+       time, which a bare clock icon did) */
     var mt = document.getElementById('menuAutosaveTime');
     if(mt){
       var hms = (autosaveExists && autosaveSupported) ? fmtTimeHMS(autosaveSavedAt) : '';
       mt.hidden = !hms;
-      if(hms) document.getElementById('menuAutosaveTimeText').textContent = hms;
+      if(hms) document.getElementById('menuAutosaveTimeText').textContent = '自動保存 ' + hms;
     }
     var sb = document.getElementById('startAutosaveBtn');
     if(sb) sb.hidden = !(autosaveExists && autosaveSupported);
