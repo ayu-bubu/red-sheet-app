@@ -1343,6 +1343,30 @@
   .lib-resume-wrap[hidden]{display:none}
   .lib-resume-btn{width:100%;justify-content:center}
   .lib-resume-meta{font-size:11.5px;color:var(--ink-2);margin:6px 2px 0;line-height:1.5}
+  /* the 「全○件」 row at the top of each shelf: the count
+     text on the left and that shelf's 更新 button at the
+     row's far right end (the button used to live in the
+     library header; it belongs to the shelf it refreshes) */
+  .lib-count-row{display:flex;align-items:center;gap:8px;margin:0 0 12px}
+  .lib-count-row .lib-status{margin:0;flex:1}
+  /* the manual-registration wrap on each shelf: shown only
+     while that shelf's auto-registration setting is OFF and
+     an unregistered work is open (see syncLibManualButtons) */
+  .lib-manual-wrap{margin:0 0 14px}
+  .lib-manual-wrap[hidden]{display:none}
+  /* the gear (settings) button in the library header, to
+     the right of the moon theme button: icon only, the same
+     quiet chrome as the moon beside it */
+  .lib-settings-btn{
+    width:40px;height:40px;border:0;flex:none;background:transparent;box-shadow:none;
+    color:var(--ink);padding:0;display:inline-flex;align-items:center;justify-content:center;
+  }
+  .lib-settings-btn svg{width:21px;height:21px}
+  .lib-settings-btn:active{color:var(--ink-2)}
+  /* the settings view's drive buttons trade places by the
+     hidden attribute; .btn's own display would win over it
+     without this */
+  #settingsDriveConnectBtn[hidden],#settingsDriveDisconnectBtn[hidden]{display:none}
 
   .grid{display:grid;grid-template-columns:1fr;gap:12px}
   .ctl label{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:2px}
@@ -2143,10 +2167,12 @@
       <span class="menu-brand-mark" aria-hidden="true"></span>
       <span class="menu-brand-name"><span class="brand-accent">デジ</span>暗記</span>
     </h2>
-    <button class="library-refresh" type="button" id="libraryRefreshBtn" hidden>更新</button>
     <button class="theme-btn" type="button" id="libThemeBtn" aria-pressed="false" aria-label="ダークモードに切り替える">
       <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+    </button>
+    <button class="lib-settings-btn" type="button" id="libSettingsBtn" aria-label="設定を開く">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
     </button>
     <button class="library-close" type="button" id="libraryCloseBtn" aria-label="ライブラリを閉じる" hidden>✕</button>
   </div>
@@ -2165,7 +2191,6 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.48A4 4 0 0 0 6 19h11.5Z"/></svg>
               Googleドライブと連携する
             </button>
-            <button class="btn danger" type="button" id="libOpenDriveDisconnectBtn" hidden>連携を解除する</button>
           </div>
           <h3>ファイルを開く</h3>
           <p class="hint">教科書やプリントのPDF・画像を開いて、赤シートで答えを隠して覚えられます。</p>
@@ -2210,19 +2235,32 @@
         </div>
         <div class="lib-drive-bar" id="libDriveBar" hidden>
           <p class="lib-drive-status" id="driveStatus">連携していません。</p>
-          <button class="btn danger lib-drive-disc" type="button" id="driveDisconnectBtn" hidden>連携を解除する</button>
-          <p class="lib-resume-meta">連携は約1時間で期限切れになります。その場合は、もう一度連携してください（ファイルはドライブに残ります）。</p>
+          <p class="lib-resume-meta">連携は約1時間で期限切れになります。その場合は、もう一度連携してください（ファイルはドライブに残ります）。連携の解除は、設定の「Googleドライブ連携」からできます。</p>
         </div>
         <div class="lib-resume-wrap" id="libDriveResumeWrap" hidden>
           <button class="btn primary lib-resume-btn" type="button" id="libDriveResumeBtn">前回の続きを開く</button>
           <p class="lib-resume-meta" id="libDriveResumeMeta"></p>
         </div>
-        <p class="lib-status" id="libDriveStatus"></p>
+        <div class="lib-count-row">
+          <p class="lib-status" id="libDriveStatus"></p>
+          <button class="library-refresh" type="button" data-lib-refresh="1">更新</button>
+        </div>
+        <div class="lib-manual-wrap" id="libDriveManualWrap" hidden>
+          <button class="btn primary lib-resume-btn" type="button" id="libDriveRegisterBtn">今の作業をライブラリに登録する</button>
+          <p class="lib-resume-meta">自動登録がオフのため、開いたファイルはドライブへ自動では登録されません。必要なときだけ、このボタンで今の作業を登録できます。</p>
+        </div>
         <div class="lib-grid" id="libDriveGrid"></div>
         <p class="lib-empty" id="libDriveEmpty" hidden>まだファイルがありません。PDFや画像を開くと、ここに自動で保存されます。</p>
       </div>
       <div id="libLocalPanel" hidden>
-        <p class="lib-status" id="libLocalStatus"></p>
+        <div class="lib-count-row">
+          <p class="lib-status" id="libLocalStatus"></p>
+          <button class="library-refresh" type="button" data-lib-refresh="1">更新</button>
+        </div>
+        <div class="lib-manual-wrap" id="libLocalManualWrap" hidden>
+          <button class="btn primary lib-resume-btn" type="button" id="libLocalRegisterBtn">今の作業をライブラリに登録する</button>
+          <p class="lib-resume-meta">自動登録がオフのため、開いたファイルはこの端末へ自動では登録されません。必要なときだけ、このボタンで今の作業を登録できます。</p>
+        </div>
         <div class="lib-grid" id="libLocalGrid"></div>
         <p class="lib-empty" id="libLocalEmpty" hidden>まだファイルがありません。PDFや画像を開くと、この端末に自動で保存されます。</p>
       </div>
@@ -2433,6 +2471,32 @@
 
   <div class="drawer-view" id="view-settings" hidden>
   <h3 class="view-title">設定</h3>
+  <section class="card" aria-label="Googleドライブ連携の設定">
+    <h4 class="set-group">Googleドライブ連携</h4>
+    <p class="hint" id="settingsDriveStatus" style="margin:6px 0 0">連携していません。</p>
+    <div class="rowbtns">
+      <button class="btn primary" type="button" id="settingsDriveConnectBtn">Googleドライブと連携する</button>
+      <button class="btn danger" type="button" id="settingsDriveDisconnectBtn" hidden>連携を解除する</button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">連携すると、開いたファイルを「redsheet-web」フォルダに保存して、他の端末でも続きが見られます。連携は約1時間で期限切れになります。その場合は、もう一度連携してください（ファイルはドライブに残ります）。</p>
+  </section>
+
+  <section class="card" aria-label="ライブラリの設定">
+    <h4 class="set-group">ライブラリ</h4>
+    <div class="switchrow" style="margin-top:6px">
+      <span>ファイルを開いたときに、この端末のライブラリへ自動で登録する</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="libAutoLocalToggle" role="switch" aria-checked="true" aria-label="ファイルを開いたときに、この端末のライブラリへ自動で登録する"></button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">オフにすると、ファイルを開いてもライブラリの「この端末」棚へは自動で登録されません。棚にある「今の作業をライブラリに登録する」ボタンから、手動で登録できます。</p>
+    <div class="switchrow">
+      <span>ドライブ連携中に、開いたファイルをGoogleドライブのライブラリへ自動で登録する</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="libAutoDriveToggle" role="switch" aria-checked="true" aria-label="ドライブ連携中に、開いたファイルをGoogleドライブのライブラリへ自動で登録する"></button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">オフにすると、ドライブと連携中でもライブラリの「Googleドライブ」棚へは自動で登録されません。棚にある「今の作業をライブラリに登録する」ボタンから、手動で登録できます。</p>
+  </section>
+
   <section class="card" aria-label="シートの設定">
     <h4 class="set-group">シート</h4>
     <div class="switchrow" style="margin-top:6px">
@@ -7813,6 +7877,41 @@
     setLefty(!(leftyToggle.getAttribute('aria-checked') === 'true'));
   });
 
+  /* ---------- library auto-registration toggles （ライブラリ card） ----------
+     Both default ON and are browser-saved preferences like
+     テーマ / その他 (see the browser-preferences section):
+     they are NOT part of the work, never ride in a
+     作業ファイル and are not collected into a settings
+     preset (collectWorkSettings' field list does not include
+     them). While a toggle is OFF, opening a file registers
+     nothing on that shelf (see localLibOnFilesOpened /
+     driveOnFilesOpened); the shelf instead offers its
+     「今の作業をライブラリに登録する」 button for a manual
+     registration (see syncLibManualButtons). Turning a
+     toggle back ON restores the automatic registration for
+     the next file opened. */
+  var libAutoLocal = true;
+  var libAutoDrive = true;
+  var libAutoLocalToggle = document.getElementById('libAutoLocalToggle');
+  libAutoLocalToggle.addEventListener('click', function(){
+    var on = libAutoLocalToggle.getAttribute('aria-checked') === 'true';
+    libAutoLocalToggle.setAttribute('aria-checked', String(!on));
+    libAutoLocal = !on;
+    saveBrowserPrefs();
+    if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
+  });
+  var libAutoDriveToggle = document.getElementById('libAutoDriveToggle');
+  libAutoDriveToggle.addEventListener('click', function(){
+    var on = libAutoDriveToggle.getAttribute('aria-checked') === 'true';
+    libAutoDriveToggle.setAttribute('aria-checked', String(!on));
+    libAutoDrive = !on;
+    saveBrowserPrefs();
+    if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
+    /* the drive status lines mention the automatic saving,
+       so they follow this toggle too */
+    syncDriveUI();
+  });
+
   /* ---------- vertical-writing display toggle （縦書き用の表示） ----------
      Lives in the 表示 card, directly under the ページの間隔
      slider. ON flips the 横並び strip to a right-to-left flow
@@ -8018,6 +8117,10 @@
     document.body.classList.remove('hide-peek');
     navSideToggle.setAttribute('aria-checked', 'false');
     document.body.classList.remove('nav-left');
+    libAutoLocal = true;
+    libAutoLocalToggle.setAttribute('aria-checked', 'true');
+    libAutoDrive = true;
+    libAutoDriveToggle.setAttribute('aria-checked', 'true');
     setLefty(false);
     setTategaki(false);
     setDisplayMode('single');
@@ -8072,6 +8175,13 @@
         peekVisible: peekToggle.getAttribute('aria-checked') === 'true',
         navLeft: navSideToggle.getAttribute('aria-checked') === 'true',
         lefty: leftyMode,
+        /* the ライブラリ card's two auto-registration switches
+           are browser-side by the same rule as テーマ / その他:
+           they describe this browser's library behaviour, not
+           the work, so they never ride in a 作業ファイル or a
+           settings preset */
+        libAutoLocal: (typeof libAutoLocal !== 'undefined' ? libAutoLocal : true),
+        libAutoDrive: (typeof libAutoDrive !== 'undefined' ? libAutoDrive : true),
         /* the items below are browser-side too, by the same
            rule: the mark colour is one display setting shared
            by every mark, the PDF page range is only the next
@@ -8119,6 +8229,12 @@
     navSideToggle.setAttribute('aria-checked', String(navLeftNow));
     document.body.classList.toggle('nav-left', navLeftNow);
     setLefty(p.lefty === true);
+    /* the ライブラリ card's switches default ON: only an
+       explicitly stored false turns one off */
+    libAutoLocal = p.libAutoLocal !== false;
+    libAutoLocalToggle.setAttribute('aria-checked', String(libAutoLocal));
+    libAutoDrive = p.libAutoDrive !== false;
+    libAutoDriveToggle.setAttribute('aria-checked', String(libAutoDrive));
     /* browser-side items that used to ride in work files (see
        saveBrowserPrefs): restored here, from this browser's
        own record only */
@@ -8179,6 +8295,17 @@
        to the (hidden) single-page stage; when the drawer closes,
        re-sync the strip's overlays so 横並び shows them too */
     if(!open) refreshStripOverlays();
+    /* the drawer was opened from the library page's gear
+       button (see the library section): the page was hidden
+       for the drawer (which paints under it), so closing the
+       drawer brings the page — and the shelf the reader came
+       from — back */
+    if(!open && typeof libSettingsReturn !== 'undefined' && libSettingsReturn){
+      libSettingsReturn = false;
+      var lpEl = document.getElementById('libraryPage');
+      if(lpEl) lpEl.hidden = false;
+      if(typeof refreshLibraryShelf === 'function') refreshLibraryShelf(false);
+    }
   }
   menuBtn.addEventListener('click', function(){ setDrawer(true); });
   /* lock the stage from the press itself, not from the click:
@@ -9346,6 +9473,11 @@
        onto the work like any overlay (see libHomeMode in the
        library section) */
     libHomeMode = false;
+    /* a session beginning also cancels any pending
+       return-to-library from the settings drawer: the work
+       screen, not the library, is where the reader lands
+       when that drawer closes */
+    if(typeof libSettingsReturn !== 'undefined') libSettingsReturn = false;
     clearStartupAutoPending();
   }
   /* Drops the 「自動で開く」 pending flag the head script put
@@ -13061,17 +13193,31 @@
        shelf's bar carries the status and 連携解除 while
        linked, and the unlinked 連携 prompt is syncLibDriveNote's */
     var st = document.getElementById('driveStatus');
-    var disc = document.getElementById('driveDisconnectBtn');
     var bar = document.getElementById('libDriveBar');
     var conn = driveConnected();
     if(bar) bar.hidden = !conn;
-    if(disc) disc.hidden = !conn;
     if(st){
+      var autoDriveOn = (typeof libAutoDrive === 'undefined' || libAutoDrive);
       st.textContent = conn
-        ? '連携中です。開いたファイルは作業ファイルとして「redsheet-web」フォルダに自動で保存されます。' +
+        ? (autoDriveOn
+            ? '連携中です。開いたファイルは作業ファイルとして「redsheet-web」フォルダに自動で保存されます。'
+            : '連携中です。自動登録はオフのため、開いたファイルは自動では保存されません。') +
           (driveLastSaveAt ? 'ドライブへの自動保存：' + fmtDateTime(driveLastSaveAt) + '。' : '')
         : (driveExpired ? '連携の有効期限が切れました。もう一度連携してください。' : '連携していません。');
     }
+    /* the settings view's own 「Googleドライブ連携」 section
+       (the settings' topmost card) mirrors the same state:
+       the status line follows the shelf's, and exactly one
+       of 連携する / 連携を解除する shows — the disconnect
+       lives ONLY there now (the 「開く」 tab's box and the
+       drive shelf keep their status displays and, while
+       unlinked, their 連携 buttons, but no disconnect) */
+    var sStatus = document.getElementById('settingsDriveStatus');
+    var sConn = document.getElementById('settingsDriveConnectBtn');
+    var sDisc = document.getElementById('settingsDriveDisconnectBtn');
+    if(sStatus) sStatus.textContent = st ? st.textContent : (conn ? '連携中です。' : '連携していません。');
+    if(sConn) sConn.hidden = conn;
+    if(sDisc) sDisc.hidden = !conn;
     /* the library page's drive shelf follows the same state
        (its 連携 prompt appears / clears with the connection),
        and so does the connect box at the top of the 「開く」
@@ -13079,6 +13225,7 @@
     syncLibDriveNote();
     syncLibOpenDrive();
     syncDriveResumeUI();
+    if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
   }
 
   /* ----- sign-in (token model) ----- */
@@ -13166,7 +13313,11 @@
     syncDriveUI();
     toast('連携を解除しました。ドライブに保存したファイルはそのまま残ります。');
   }
-  document.getElementById('driveDisconnectBtn').addEventListener('click', driveDisconnect);
+  /* the settings view's 連携 / 連携解除 buttons run the same
+     two flows (the disconnect keeps its confirmation dialog);
+     they are the ONLY disconnect buttons in the app now */
+  document.getElementById('settingsDriveConnectBtn').addEventListener('click', driveRequestConnect);
+  document.getElementById('settingsDriveDisconnectBtn').addEventListener('click', driveDisconnect);
 
   /* ----- Drive API plumbing ----- */
   function driveFetch(url, opts){
@@ -13267,12 +13418,53 @@
       if(files && files.length === 1 && /\.json$/i.test(files[0].name || '')) candidate = files[0].name;
       else if(typeof sessionConfigFilename === 'function') candidate = sessionConfigFilename();
     }catch(e){ candidate = null; }
+    if(driveSuppressUpload){
+      /* opened FROM the library: not a new registration —
+         the name is still recorded, so later edits sync
+         back into the same file exactly as before */
+      if(candidate) driveLibraryName = candidate;
+      driveSuppressUpload = false; driveLibrarySig = null; return;
+    }
+    if(typeof libAutoDrive !== 'undefined' && !libAutoDrive){
+      /* 自動登録オフ (設定の「ライブラリ」カード — a
+         browser-saved preference): a newly opened file
+         gains no drive library item, even while linked.
+         Any previous work's library name is dropped too,
+         so the autosave beat cannot write this work over
+         that item; the shelf's 「今の作業をライブラリに
+         登録する」 button (driveRegisterCurrent) is the
+         way in while the setting stays off */
+      driveLibraryName = null;
+      driveLibrarySig = null;
+      if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
+      return;
+    }
     if(candidate) driveLibraryName = candidate;
-    if(driveSuppressUpload){ driveSuppressUpload = false; driveLibrarySig = null; return; }
     if(!driveConnected() || !files || !files.length) return;
     driveLibrarySig = null;
     driveSyncLibrarySession(true).then(function(ok){
       if(ok === false) toast('ドライブへの保存に失敗したファイルがありました。');
+    });
+  }
+  /* manual registration for the drive shelf: the button
+     syncLibManualButtons shows while the drive
+     auto-registration setting is OFF and an unregistered
+     work is open. Registering records the work's library
+     name and runs the same sync a fresh automatic
+     registration runs, cover included; from then on the
+     work is library-backed and its edits sync back as
+     usual */
+  function driveRegisterCurrent(){
+    if(!driveConnected()){ toast('連携の有効期限が切れています。もう一度連携してください。'); return; }
+    if(!hasAutosavableWork()){ toast('登録できる作業がありません。ファイルを開いてからお試しください。'); return; }
+    var candidate = null;
+    try{ candidate = sessionConfigFilename(); }catch(e){ candidate = null; }
+    if(!candidate){ toast('登録できませんでした。'); return; }
+    driveLibraryName = candidate;
+    driveLibrarySig = null;
+    driveSyncLibrarySession(true).then(function(ok){
+      toast(ok ? 'ドライブのライブラリに登録しました。' : '登録できませんでした。');
+      if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
     });
   }
   /* sync the current work to its library JSON: builds the
@@ -13574,13 +13766,19 @@
      the same PATCH calls).
 
      この端末 shelf: a library of this device's own, in
-     IndexedDB. Every file the reader opens (the same two
-     hooks that feed the drive library) is copied here under
-     its name — a same-named file updates in place — with a
-     cover rendered locally: an image is downscaled, a PDF's
+     IndexedDB, holding the same thing the drive shelf
+     holds — the 作業ファイル (session JSON) of each work
+     the reader opens, fed by the same two hooks, named
+     after the original file, a same-named record updated
+     in place, its JSON kept in step with the work on the
+     autosave beat, and a cover rendered locally from the
+     work's first page: an image is downscaled, a PDF's
      first page is rasterised through the already-loaded
-     pdf.js. The copies live entirely on the device, so this
-     shelf opens, renames and deletes with no network at all.
+     pdf.js. (Records saved before this shelf went JSON
+     hold the raw file's bytes instead and still open as
+     plain documents.) The records live entirely on the
+     device, so this shelf opens, renames and deletes with
+     no network at all.
 
      Both shelves render from a cache: opening the page or
      switching tabs re-renders from the last fetched listing
@@ -13597,6 +13795,7 @@
      cover) out, and the rest of the app is untouched. */
   var libCurrentTab = 'open';
   var libHomeMode = true;
+  var libSettingsReturn = false; // true while the settings drawer is up in place of this page (see the gear button's handler below and setDrawer)
 
   function openLibraryPage(tab){
     if(tab === 'open' || tab === 'drive' || tab === 'local') libCurrentTab = tab;
@@ -13643,6 +13842,7 @@
     if(rb) rb.hidden = libCurrentTab === 'open';
   }
   function refreshLibraryShelf(force){
+    syncLibManualButtons();
     if(libCurrentTab === 'open'){
       syncAutosaveUI();
       return;
@@ -13658,9 +13858,64 @@
       renderLocalShelf(!!force);
     }
   }
+  /* ----- manual-registration buttons （自動登録オフのとき） -----
+     Each shelf carries a 「今の作業をライブラリに登録する」
+     button, shown only while that shelf's auto-registration
+     setting （設定の「ライブラリ」カード, browser-saved,
+     default ON) is OFF, a work that could be registered is
+     open, and that work is not already backed by a library
+     item on that shelf. The shelves' empty-state lines
+     follow the same switches, so an OFF shelf never claims
+     files are saved automatically. Called whenever the
+     inputs can change: shelf refreshes, connection changes
+     (syncDriveUI), the toggles themselves, and the
+     open / register flows. */
+  function syncLibManualButtons(){
+    var hasWork = false;
+    try{ hasWork = hasAutosavableWork(); }catch(e){}
+    var lw = document.getElementById('libLocalManualWrap');
+    if(lw){
+      var localOff = (typeof libAutoLocal !== 'undefined' && !libAutoLocal);
+      var localRegged = (typeof localLibraryName !== 'undefined' && !!localLibraryName);
+      lw.hidden = !(localOff && hasWork && !localRegged);
+      var le = document.getElementById('libLocalEmpty');
+      if(le) le.textContent = localOff
+        ? 'まだファイルがありません。ファイルを開いたあと、「今の作業をライブラリに登録する」ボタンで登録できます。'
+        : 'まだファイルがありません。PDFや画像を開くと、この端末に自動で保存されます。';
+    }
+    var dw = document.getElementById('libDriveManualWrap');
+    if(dw){
+      var driveOff = (typeof libAutoDrive !== 'undefined' && !libAutoDrive);
+      var conn = false;
+      try{ conn = driveConnected(); }catch(e){}
+      var driveRegged = (typeof driveLibraryName !== 'undefined' && !!driveLibraryName);
+      dw.hidden = !(driveOff && conn && hasWork && !driveRegged);
+      var de = document.getElementById('libDriveEmpty');
+      if(de) de.textContent = driveOff
+        ? 'まだファイルがありません。ファイルを開いたあと、「今の作業をライブラリに登録する」ボタンで登録できます。'
+        : 'まだファイルがありません。PDFや画像を開くと、ここに自動で保存されます。';
+    }
+  }
   document.getElementById('libraryCloseBtn').addEventListener('click', closeLibraryPage);
-  document.getElementById('libraryRefreshBtn').addEventListener('click', function(){
-    refreshLibraryShelf(true);
+  /* the 更新 buttons sit at the right end of each shelf's
+     「全○件」 row (see the markup): one per shelf, and a tap
+     re-fetches the shelf currently on show */
+  document.querySelectorAll('[data-lib-refresh]').forEach(function(b){
+    b.addEventListener('click', function(){ refreshLibraryShelf(true); });
+  });
+  document.getElementById('libLocalRegisterBtn').addEventListener('click', localLibRegisterCurrent);
+  document.getElementById('libDriveRegisterBtn').addEventListener('click', driveRegisterCurrent);
+  /* the header's gear button opens the app's settings (the
+     same view the menu's 「設定」 entry opens). The drawer
+     paints UNDER this page (z 41 vs 56), so the page hides
+     while the drawer is up; setDrawer brings it back when
+     the drawer closes (libSettingsReturn), landing the
+     reader on the shelf they came from */
+  document.getElementById('libSettingsBtn').addEventListener('click', function(){
+    libSettingsReturn = true;
+    document.getElementById('libraryPage').hidden = true;
+    setDrawer(true);
+    showDrawerView('settings');
   });
   function libSelectTab(tab){
     if(libCurrentTab === tab) return;
@@ -13682,7 +13937,6 @@
   document.getElementById('libDriveConnectBtn').addEventListener('click', driveRequestConnect);
   document.getElementById('libDriveResumeBtn').addEventListener('click', driveResumeFromDrive);
   document.getElementById('libOpenDriveConnectBtn').addEventListener('click', driveRequestConnect);
-  document.getElementById('libOpenDriveDisconnectBtn').addEventListener('click', driveDisconnect);
   syncLibChrome();
 
   /* the connect box at the top of the 「開く」 tab follows
@@ -13691,13 +13945,17 @@
   function syncLibOpenDrive(){
     var status = document.getElementById('libOpenDriveStatus');
     var connBtn = document.getElementById('libOpenDriveConnectBtn');
-    var discBtn = document.getElementById('libOpenDriveDisconnectBtn');
-    if(!status || !connBtn || !discBtn) return;
+    if(!status || !connBtn) return;
     var conn = driveConnected();
+    /* the box keeps its status line and, while unlinked,
+       its 連携 button; the disconnect is NOT here any more
+       — it lives only in the settings view's
+       「Googleドライブ連携」 section */
     connBtn.hidden = conn;
-    discBtn.hidden = !conn;
     status.textContent = conn
-      ? 'Googleドライブと連携中です。開いたファイルは「redsheet-web」フォルダに自動で保存されます。'
+      ? ((typeof libAutoDrive === 'undefined' || libAutoDrive)
+          ? 'Googleドライブと連携中です。開いたファイルは「redsheet-web」フォルダに自動で保存されます。'
+          : 'Googleドライブと連携中です。自動登録はオフのため、開いたファイルは自動では保存されません。')
       : (driveExpired
         ? '連携の有効期限が切れています。もう一度連携してください。'
         : 'Googleドライブと連携すると、開いたファイルがドライブにも保存され、他の端末でも続きが見られます。');
@@ -14255,56 +14513,164 @@
       });
     });
   }
-  /* registration, fed by the same two open hooks as the drive
-     library: the file's bytes are copied under its name (a
-     same-named record is updated in place, never duplicated)
-     and its cover is rendered right away, best-effort. Files
-     opened FROM this shelf set the suppress flag first, like
-     the drive side's round trip. */
+  /* ----- automatic library registration on open -----
+     Mirrors the drive library exactly (see the drive
+     section's own note): this shelf's canonical form is
+     also the 作業ファイル (session JSON). Opening a PDF /
+     画像 registers the CURRENT WORK as one JSON — the same
+     format as a manual session save, with the source files
+     embedded and every annotation (印・緑マーカー・ペン・
+     変換) included — named after the original file
+     (sessionConfigFilename: 教科書.pdf →
+     教科書_DegiAnkiConfig.json). Opening a session JSON
+     keeps that file's own name as the library name. The
+     record keeps the JSON itself as its blob (mime
+     application/json), so opening it from the shelf routes
+     through loadSessionFile and the annotations come back
+     with it. Files opened FROM this shelf skip the
+     immediate write (their content is already here), but
+     the library name is still recorded, so later edits
+     sync back into the same record on the autosave beat
+     (see localSyncLibrarySession). Records saved by older
+     versions hold the raw file's bytes under its original
+     name instead: they stay listed and openable exactly as
+     before, untouched by all of this. */
+  var localLibraryName = null;  // this work's library JSON name on this device (e.g. 教科書_DegiAnkiConfig.json); edits sync back to this same record
+  var localLibrarySig = null;   // signature of the work last synced to localLibraryName
+  var localLibraryBusy = false;
   function localLibOnFilesOpened(files){
-    if(localLibSuppress){ localLibSuppress = false; return; }
+    var candidate = null;
+    try{
+      if(files && files.length === 1 && /\.json$/i.test(files[0].name || '')) candidate = files[0].name;
+      else if(typeof sessionConfigFilename === 'function') candidate = sessionConfigFilename();
+    }catch(e){ candidate = null; }
+    if(localLibSuppress){
+      /* opened FROM this shelf: not a new registration —
+         the name is still recorded, so later edits sync
+         back into the same record exactly as before */
+      if(candidate) localLibraryName = candidate;
+      localLibSuppress = false; localLibrarySig = null; return;
+    }
+    if(typeof libAutoLocal !== 'undefined' && !libAutoLocal){
+      /* 自動登録オフ (設定の「ライブラリ」カード — a
+         browser-saved preference): a newly opened file
+         gains no record on this shelf. Any previous work's
+         library name is dropped too, so the autosave beat
+         cannot write this work over that record; the
+         shelf's 「今の作業をライブラリに登録する」 button
+         (localLibRegisterCurrent) is the way in while the
+         setting stays off */
+      localLibraryName = null;
+      localLibrarySig = null;
+      if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
+      return;
+    }
+    if(candidate) localLibraryName = candidate;
     if(!files || !files.length || !window.indexedDB) return;
-    var list = Array.prototype.slice.call(files).filter(function(f){ return f && f.name; });
-    if(!list.length) return;
-    var chain = Promise.resolve();
-    list.forEach(function(f){
-      chain = chain.then(function(){ return localLibRegister(f); });
+    localLibrarySig = null;
+    localSyncLibrarySession();
+  }
+  /* manual registration for the この端末 shelf: the button
+     syncLibManualButtons shows while the local
+     auto-registration setting is OFF and an unregistered
+     work is open. Registering records the work's library
+     name and runs the same sync a fresh automatic
+     registration runs; from then on the work is
+     library-backed and its edits sync back as usual */
+  function localLibRegisterCurrent(){
+    if(!window.indexedDB){ toast('このブラウザでは、端末内ライブラリを使えません。'); return; }
+    if(!hasAutosavableWork()){ toast('登録できる作業がありません。ファイルを開いてからお試しください。'); return; }
+    var candidate = null;
+    try{ candidate = sessionConfigFilename(); }catch(e){ candidate = null; }
+    if(!candidate){ toast('登録できませんでした。'); return; }
+    localLibraryName = candidate;
+    localLibrarySig = null;
+    localSyncLibrarySession().then(function(ok){
+      toast(ok ? 'この端末のライブラリに登録しました。' : '登録できませんでした。');
+      if(ok) renderLocalShelf(true);
+      if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
     });
-    chain.then(function(){
+  }
+  /* sync the current work to its library JSON record: the
+     session JSON is built from the live pages (so it always
+     carries the latest marks / markers / pens /
+     conversions), then written over the same-named record.
+     A signature check keeps unchanged work from being
+     rewritten on every beat. */
+  function localSyncLibrarySession(){
+    if(!window.indexedDB || localLibraryBusy || sessionBusy) return Promise.resolve(false);
+    /* only a work that actually corresponds to a library
+       JSON item syncs here: the name is recorded when a file
+       is opened (localLibOnFilesOpened). A work without one —
+       restored from the 端末内 autosave, say — never gains a
+       library item from the beat; the autosave slot covers
+       it instead (the counterpart of the drive side's
+       autosave-file mirror) */
+    if(!localLibraryName) return Promise.resolve(false);
+    if(!hasAutosavableWork()) return Promise.resolve(false);
+    var sig = null;
+    try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
+    if(sig && sig === localLibrarySig) return Promise.resolve(true);
+    localLibraryBusy = true;
+    var libName = localLibraryName;
+    return buildSessionJsonBlob().then(function(blob){
+      return localLibPutSession(libName, blob);
+    }).then(function(){
+      if(localLibraryName === libName) localLibrarySig = sig;
       /* the records on disk changed under the shelf: drop
          the cached read so the next render re-reads them */
       libLocalCache = null;
       var page = document.getElementById('libraryPage');
       if(page && !page.hidden && libCurrentTab === 'local') renderLocalShelf(false);
-    }, function(){});
+      return true;
+    }, function(){
+      return false;
+    }).then(function(result){
+      localLibraryBusy = false;
+      return result;
+    });
   }
-  function localLibRegister(file){
+  /* write one session JSON into the shelf under its library
+     name: the same-named record is updated in place, never
+     duplicated. The record is stored first and its cover
+     rendered after, so a cover failure never loses the
+     work itself. */
+  function localLibPutSession(name, blob){
     return libIdbAll().then(function(recs){
       var found = null;
-      recs.forEach(function(r){ if(r.name === file.name) found = r; });
+      recs.forEach(function(r){ if(r.name === name) found = r; });
       var rec = found || {
         id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-        name: file.name,
+        name: name,
         thumb: null
       };
-      rec.mime = file.type || rec.mime || '';
-      rec.size = file.size;
+      rec.mime = 'application/json';
+      rec.size = blob.size;
       rec.addedAt = Date.now();
-      /* stored as a plain Blob slice; the record's own mime
-         field is what the copy is reopened with */
-      rec.blob = file.slice(0, file.size);
+      rec.blob = blob;
       var hadThumb = !!rec.thumb;
       return libIdbPut(rec).then(function(){
         /* a saved cover is reused, not re-generated: only a
            record with no cover yet gets one rendered (once)
-           from its first page and stored */
+           from the work's first page and stored — the same
+           first-page render the drive side saves as the
+           item's cover */
         if(hadThumb) return null;
-        return localLibMakeThumb(rec.blob, rec.mime, rec.name).then(function(thumb){
+        return driveMakeFirstPageThumb().then(function(thumb){
           if(thumb){ rec.thumb = thumb; return libIdbPut(rec); }
         }, function(){});
       });
     }, function(){});
   }
+  /* the beat that keeps the open work's library record up
+     to date, mirroring driveAutosaveTick: a slow interval
+     plus the moment the tab goes hidden. Unchanged work is
+     skipped by the signature check inside the sync, so the
+     beat itself stays cheap. */
+  setInterval(function(){ localSyncLibrarySession(); }, 5000);
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden) localSyncLibrarySession();
+  });
   /* the local cover: an image downscaled to a 320px-wide
      JPEG, a PDF's first page rasterised at the same width
      through pdf.js (already loaded by the time a PDF has
@@ -14365,6 +14731,19 @@
     }
     return Promise.resolve(null);
   }
+  /* one missing cover, retried by the shelf's 更新: a raw
+     record renders from its own stored bytes as always; a
+     session JSON record has no cover in its own bytes, so
+     its cover can only come from the live first page —
+     possible while that record's work is the one currently
+     open, and left as the placeholder otherwise */
+  function localLibRetryThumb(rec){
+    if(rec.mime === 'application/json' || /\.json$/i.test(rec.name || '')){
+      if(rec.name === localLibraryName && pages.length) return driveMakeFirstPageThumb();
+      return Promise.resolve(null);
+    }
+    return localLibMakeThumb(rec.blob, rec.mime, rec.name);
+  }
   /* the local shelf's cache: the records of the last IDB
      read, the signature of what the grid currently shows,
      and the object URLs handed to the cover <img>s, keyed
@@ -14419,7 +14798,7 @@
            the shelf once */
         recs.forEach(function(rec){
           if(rec.thumb) return;
-          localLibMakeThumb(rec.blob, rec.mime, rec.name).then(function(thumb){
+          localLibRetryThumb(rec).then(function(thumb){
             if(!thumb) return;
             rec.thumb = thumb;
             libIdbPut(rec).then(function(){
@@ -14456,6 +14835,10 @@
       function(){
         askYesNo('「' + (libraryDisplayName(rec.name) || '') + '」をこの端末から削除しますか？', function(){
           libIdbDelete(rec.id).then(function(){
+            /* a deleted record stops being the open work's
+               sync target, so the beat does not write the
+               work straight back under the same name */
+            if(localLibraryName === rec.name){ localLibraryName = null; localLibrarySig = null; }
             toast('削除しました。');
             if(libLocalCache) libLocalCache = libLocalCache.filter(function(r){ return r.id !== rec.id; });
             libLocalDropThumbUrl(rec.id);
@@ -14509,11 +14892,17 @@
          failure puts the old name back */
       var oldName = rec.name;
       rec.name = newName;
+      /* the renamed record may be the open work's own
+         library item: the sync target follows the rename,
+         so later edits keep landing in this same record
+         (and go back with it if the save fails) */
+      if(localLibraryName === oldName) localLibraryName = newName;
       renderLocalGrid(libLocalCache || [rec], true);
       libIdbPut(rec).then(function(){
         toast('名前を変更しました。');
       }, function(){
         rec.name = oldName;
+        if(localLibraryName === newName) localLibraryName = oldName;
         renderLocalGrid(libLocalCache || [rec], true);
         toast('名前を変更できませんでした。');
       });
