@@ -432,7 +432,21 @@
   .mode-ctl{
     position:fixed;left:10px;top:calc(10px + env(safe-area-inset-top));z-index:30;
     display:flex;flex-direction:row;align-items:flex-start;gap:2px;
+    /* the column's own box takes no touches — only its buttons
+       do (the rule right below). The box is invisible and much
+       larger than the buttons themselves (it spans the gaps
+       between them and the strip beside the toggle bar), and
+       while it swallowed presses, every stage gesture that
+       started there — a pan, and in particular the double-tap
+       that stamps a mark — never reached the stage at all:
+       the document's left edge (and, zoomed out, the backdrop
+       beside it) sat under that dead strip for the column's
+       whole height, so marks near the edge seemed to randomly
+       refuse to land. Same trick the left-handed top bar
+       already uses (see body.lefty .top-ctl). */
+    pointer-events:none;
   }
+  .mode-ctl button{pointer-events:auto}
   .mode-tools{
     display:flex;flex-direction:column;gap:8px;flex:none;
     transition:transform .34s cubic-bezier(.22,.9,.3,1), opacity .28s ease, visibility 0s linear 0s;
@@ -603,7 +617,15 @@
   .top-ctl{
     position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;z-index:30;
     display:flex;align-items:center;gap:8px;
+    /* like .mode-ctl above: the bar's own (invisible) box
+       passes touches through to the stage; only its children
+       — the zoom pill and the menu button — take them. Focus
+       mode still hides the whole bar: its rule below also
+       flips visibility, which removes the children from hit
+       testing no matter what this says. */
+    pointer-events:none;
   }
+  .top-ctl>*{pointer-events:auto}
   .zoom-group{
     display:flex;align-items:center;gap:2px;background:var(--panel);
     background:color-mix(in srgb, var(--panel) calc(var(--btn-alpha) * 100%), transparent);
@@ -630,7 +652,14 @@
   .focus-ctl{
     position:fixed;top:calc(64px + env(safe-area-inset-top));right:10px;z-index:30;
     display:flex;flex-direction:column;align-items:flex-end;gap:8px;
+    /* same pass-through as .mode-ctl / .top-ctl: the column's
+       invisible box must not eat stage gestures along the
+       document's right edge; only the button inside it is
+       touchable (and it stays touchable in focus mode, where
+       it is the way out) */
+    pointer-events:none;
   }
+  .focus-ctl>*{pointer-events:auto}
 
   /* ---------- focus (information-reduction) mode ----------
      Toggled by the "i" button directly under the menu button.
@@ -1796,7 +1825,7 @@
     </button>
   </nav>
 
-  <p class="version-label" id="menuVersion">indev 1.8</p>
+  <p class="version-label" id="menuVersion">indev 1.9</p>
 
   <div class="drawer-view" id="view-file" hidden>
   <section class="card" aria-label="ファイル">
@@ -6690,7 +6719,7 @@
        (deleting the marker underneath, or toggling the mark back) */
     if(lastDblHandled && Date.now() - lastDblHandled.t < 600){
       var ddx = ev.clientX - lastDblHandled.x, ddy = ev.clientY - lastDblHandled.y;
-      if(ddx * ddx + ddy * ddy <= 2304){ lastDblHandled = null; return; }
+      if(ddx * ddx + ddy * ddy <= 4096){ lastDblHandled = null; return; }
     }
     handleDoubleTap(ev.clientX, ev.clientY);
   });
@@ -6698,7 +6727,19 @@
      Tracked on its own pointer stream, so it fires in green mode
      (where a lone tap draws nothing) and in normal mode alike.
      A tap that starts a pinch or a real drag never counts, so
-     zooming and panning stay untouched. */
+     zooming and panning stay untouched.
+     The tolerances are deliberately generous — a 20px wander
+     within one tap, the two taps up to 64px apart and 450ms
+     between them: a real fingertip rolls and drifts far more
+     than a mouse click does, especially near the screen's
+     edges where the finger lands at an angle, and the old
+     12px / 48px / 350ms budget silently dropped exactly
+     those edge double-taps, so marks there seemed to refuse
+     to land. A genuine drag still cancels a tap (it moves
+     well past 20px and keeps going), and two deliberate taps
+     on different answers sit further apart than 64px or
+     slower than this window in practice. The strip trackers
+     below use the same numbers. */
   var dtDown = null, dtLast = null;
   scroll.addEventListener('pointerdown', function(ev){
     if(overlayOpen) return; // menu open: document is inert
@@ -6707,7 +6748,7 @@
   window.addEventListener('pointermove', function(ev){
     if(dtDown && ev.pointerId === dtDown.id){
       var ddx = ev.clientX - dtDown.x, ddy = ev.clientY - dtDown.y;
-      if(ddx * ddx + ddy * ddy > 144) dtDown = null; // drag, not a tap
+      if(ddx * ddx + ddy * ddy > 400) dtDown = null; // drag, not a tap
     }
   });
   window.addEventListener('pointerup', function(ev){
@@ -6718,7 +6759,7 @@
     var now = Date.now();
     if(dtLast){
       var tdx = ev.clientX - dtLast.x, tdy = ev.clientY - dtLast.y;
-      if(now - dtLast.t <= 350 && tdx * tdx + tdy * tdy <= 2304){
+      if(now - dtLast.t <= 450 && tdx * tdx + tdy * tdy <= 4096){
         dtLast = null;
         if(handleDoubleTap(ev.clientX, ev.clientY)){
           lastDblHandled = { x: ev.clientX, y: ev.clientY, t: now };
@@ -9495,12 +9536,12 @@
     var pg = wrap ? stripPageOfWrap(wrap) : null;
     if(!wrap || !pg){ stripLastTap = null; return; }
     var ddx = ev.clientX - down.x, ddy = ev.clientY - down.y;
-    if(ddx * ddx + ddy * ddy > 144 || Date.now() - down.t > 400){ stripLastTap = null; return; }
+    if(ddx * ddx + ddy * ddy > 400 || Date.now() - down.t > 400){ stripLastTap = null; return; }
     if(typeof pointers !== 'undefined' && pointers.size > 1){ stripLastTap = null; return; }
     var now = Date.now();
     if(stripLastTap && stripLastTap.pg === pg){
       var tdx = ev.clientX - stripLastTap.x, tdy = ev.clientY - stripLastTap.y;
-      if(now - stripLastTap.t <= 350 && tdx * tdx + tdy * tdy <= 2304){
+      if(now - stripLastTap.t <= 450 && tdx * tdx + tdy * tdy <= 4096){
         stripLastTap = null;
         handleStripDoubleTap(pg, wrap, ev.clientX, ev.clientY);
         return;
@@ -9533,7 +9574,7 @@
     if(!stripBgTapDown || ev.pointerId !== stripBgTapDown.id) return;
     var down = stripBgTapDown; stripBgTapDown = null;
     var ddx = ev.clientX - down.x, ddy = ev.clientY - down.y;
-    if(ddx * ddx + ddy * ddy > 144 || Date.now() - down.t > 400){ stripBgLastTap = null; return; }
+    if(ddx * ddx + ddy * ddy > 400 || Date.now() - down.t > 400){ stripBgLastTap = null; return; }
     if(typeof pointers !== 'undefined' && pointers.size > 1){ stripBgLastTap = null; return; } // part of a pinch
     var wrap = stripNearestWrap(ev.clientX, ev.clientY);
     var pg = wrap ? stripPageOfWrap(wrap) : null;
@@ -9541,7 +9582,7 @@
     var now = Date.now();
     if(stripBgLastTap && stripBgLastTap.pg === pg){
       var tdx = ev.clientX - stripBgLastTap.x, tdy = ev.clientY - stripBgLastTap.y;
-      if(now - stripBgLastTap.t <= 350 && tdx * tdx + tdy * tdy <= 2304){
+      if(now - stripBgLastTap.t <= 450 && tdx * tdx + tdy * tdy <= 4096){
         stripBgLastTap = null;
         handleStripDoubleTap(pg, wrap, ev.clientX, ev.clientY);
         return;
