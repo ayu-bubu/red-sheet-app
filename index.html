@@ -1553,6 +1553,8 @@
   .start-card h2{font-size:17px;margin:0 0 4px;font-weight:800}
   .start-card .hint{font-size:12.5px;color:var(--ink-2);margin:0 0 14px;line-height:1.6}
   .start-open-btn{width:100%;justify-content:center}
+  .start-resume-btn{width:100%;justify-content:center;margin-top:12px;background:var(--green);border-color:var(--green);color:#fff}
+  .start-resume-btn:active{filter:brightness(.92)}
   .start-sample-btn{width:100%;justify-content:center;margin-top:12px}
 
 </style>
@@ -1705,8 +1707,13 @@
      #fileInput, so choosing files here runs through exactly
      the same loading path as choosing them from the menu;
      the page-range picker below it mirrors the drawer's own
-     picker (the script keeps the two in step). The card
-     closes once a document actually loads, or when
+     picker (the script keeps the two in step). Directly
+     below the 「PDF・画像を開く」 button, 「作業を再開する」 is a label for the
+     session view's #sessionFileInput, so picking a saved
+     file here runs through the same loadSessionFile path as
+     choosing it from the menu. The card
+     closes once a document actually loads, once a saved
+     file has been restored, or when
      「サンプルで試す」 is tapped. -->
 <div class="start-backdrop" id="startBackdrop">
   <div class="start-card" role="dialog" aria-modal="true" aria-labelledby="startTitle">
@@ -1715,6 +1722,10 @@
     <label class="btn primary file-label start-open-btn" for="fileInput" role="button" tabindex="0">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
       PDF・画像を開く
+    </label>
+    <label class="btn file-label start-resume-btn" for="sessionFileInput" role="button" tabindex="0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+      作業を再開する
     </label>
     <div class="pdf-range" id="startPdfRangeBox">
       <div class="pdf-range-head">
@@ -8091,7 +8102,12 @@
      its number fields write straight into the drawer's
      fields, which are what getPdfPageRange reads at load
      time; syncStartRangeUI then paints the card's side from
-     that shared state. */
+     that shared state. Its 「作業を再開する」 button (directly
+     below the 「PDF・画像を開く」 button) is a label for #sessionFileInput,
+     so a saved file picked there takes the ordinary
+     loadSessionFile path, and the card is dismissed from
+     applyRestoredSession once the restore has actually
+     succeeded (via hideStartScreen, called there). */
   var startBackdrop = document.getElementById('startBackdrop');
   var startAllBtn = document.getElementById('startPdfAllBtn');
   var startFromInput = document.getElementById('startPdfFrom');
@@ -10861,6 +10877,12 @@
     applyZoom();
     updateDocHeader();
     setDrawer(false);
+    /* a session picked on the start screen resumes straight
+       into the restored work, so the start card goes away here
+       too — only on a successful restore, exactly like a
+       document load: a cancelled confirmation or a failed
+       load leaves the card up for another try */
+    hideStartScreen();
     document.getElementById('sessionInfo').textContent = '保存ファイルを読み込みました（全' + pages.length + 'ページ）。';
     toast('保存ファイルを読み込みました（全' + pages.length + 'ページ）。続きから再開できます。');
   }
