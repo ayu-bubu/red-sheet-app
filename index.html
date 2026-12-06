@@ -508,7 +508,10 @@
      out from the red sheet, red/orange answers and green marker on
      the page, where a red mark would blend in. Positioned in % of
      the stage like the sheets, so they stay glued to the same spot
-     of the page through pan and zoom. Width/height are set inline
+     of the page through pan and zoom. A mark stamped on the
+     backdrop around the page sits at a % outside 0–100 and paints
+     over the backdrop because the stage (and each strip page box)
+     lets its overflow show. Width/height are set inline
      from the size slider (100% = 16px, the sheet knob's size).
      pointer-events:none — double-taps are handled by the stage
      double-tap detector, which also keeps sheets draggable. */
@@ -1053,7 +1056,8 @@
   /* version label at the bottom-right of the menu list view:
      small and muted so it stays out of the way, but easy to
      quote when checking which build is running (indev = still
-     in development; the date is the day this build shipped).
+     in development; the number counts GitHub uploads in
+     steps of 0.1, so each new upload bumps it by 0.1).
      margin-top:auto on this flex child of the drawer pins it
      to the bottom of the drawer even though the menu list
      above it is short; it is shown only while the menu list
@@ -1792,7 +1796,7 @@
     </button>
   </nav>
 
-  <p class="version-label" id="menuVersion">indev 2026.12.06</p>
+  <p class="version-label" id="menuVersion">indev 1.8</p>
 
   <div class="drawer-view" id="view-file" hidden>
   <section class="card" aria-label="ファイル">
@@ -2103,7 +2107,7 @@
     </div>
     <div class="help-group">
       <h4 class="help-title">印（ダブルタップ）</h4>
-      <p class="help-desc">通常時は、ダブルタップ（マウスならダブルクリック）でその場所に丸い印がつき、印の上をダブルタップするとその印が消えます。印の大きさは上の「印の大きさ」スライダーで、印の色は「印の色」の色相バーで好きな色に変えられます（すでにつけた印の色も一緒に変わります）。</p>
+      <p class="help-desc">通常時は、ダブルタップ（マウスならダブルクリック）でその場所に丸い印がつき、印の上をダブルタップするとその印が消えます。印は紙の上だけでなく、紙のまわりの背景の部分にもつけられます。印の大きさは上の「印の大きさ」スライダーで、印の色は「印の色」の色相バーで好きな色に変えられます（すでにつけた印の色も一緒に変わります）。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">緑マーカー（左上・一番上のボタン）</h4>
@@ -3556,7 +3560,10 @@
   /* ---------- marks & modes ---------- */
   /* Marks are plain coloured circles stored as % positions on the
      stage (same scheme as the sheets), so they follow the document
-     through pan and zoom. 100% size = 16px across — the sheet
+     through pan and zoom. The % coordinates are NOT limited to
+     0–100: a mark stamped on the backdrop around the page carries
+     coordinates outside that range and still follows the page
+     (see addMarkAt). 100% size = 16px across — the sheet
      knob's size. The colour is the hue-bar setting below. */
   var marks = [];
   var nextMarkId = 1;
@@ -6595,11 +6602,31 @@
     });
     return best;
   }
+  /* A mark may be stamped anywhere the reader can see: on the
+     page itself, or on the backdrop around it. Marks are stored
+     in stage % coordinates, which simply run below 0 / above 100
+     for a backdrop mark — rendering, hit-testing and erasing all
+     use the same % scheme (and the stage paints its overflow),
+     so a backdrop mark stays glued to its spot through pan and
+     zoom exactly like an on-page one, and is saved / restored
+     with the page like any other mark. (In an export it is
+     clipped to the page image, like anything outside the paper.)
+     The only point refused is one outside the visible viewport
+     itself — a double-tap there never reaches the handlers in
+     the first place, so this is just a guard. It also fixes the
+     old edge case: a double-tap aimed at the very edge of the
+     page used to be refused whenever the finger landed a hair
+     outside the paper, so edge marks seemed to randomly fail. */
+  function markViewportOk(cx, cy){
+    var vr = scroll.getBoundingClientRect();
+    return cx >= vr.left && cx <= vr.right && cy >= vr.top && cy <= vr.bottom;
+  }
   function addMarkAt(cx, cy){
     var r = stage.getBoundingClientRect();
+    if(!r.width || !r.height) return false;
+    if(!markViewportOk(cx, cy)) return false;
     var fx = (cx - r.left) / r.width * 100;
     var fy = (cy - r.top) / r.height * 100;
-    if(fx < 0 || fx > 100 || fy < 0 || fy > 100) return false; // off the page
     marks.push({ id: nextMarkId++, x: fx, y: fy });
     renderMarks();
     return true;
@@ -6609,11 +6636,8 @@
   function toggleMarkAt(cx, cy){
     var idx = findMarkIndexAt(cx, cy);
     if(idx >= 0){ pushUndo(); marks.splice(idx, 1); renderMarks(); return true; }
-    // only record history when the stamp will actually land on the page
-    var r = stage.getBoundingClientRect();
-    var fx = (cx - r.left) / r.width * 100;
-    var fy = (cy - r.top) / r.height * 100;
-    if(fx < 0 || fx > 100 || fy < 0 || fy > 100) return false;
+    // only record history when the stamp will actually land
+    if(!markViewportOk(cx, cy)) return false;
     pushUndo();
     return addMarkAt(cx, cy);
   }
@@ -9351,6 +9375,26 @@
       inside: cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom
     };
   }
+  /* The page box nearest to a client point, for gestures that
+     land on the backdrop around the pages or in a gap between
+     them: the distance is measured to the box's rect (0 when
+     the point is inside it), so the truly closest page wins —
+     the same nearest-page idea as lpPageIdxAt for the radial
+     menu, measured to the edges instead of the centres so a
+     tap in a narrow gap still picks the page it leans toward. */
+  function stripNearestWrap(cx, cy){
+    var wraps = stripWraps();
+    var best = null, bestD = Infinity;
+    for(var i = 0; i < wraps.length; i++){
+      var r = wraps[i].getBoundingClientRect();
+      if(!r.width || !r.height) continue;
+      var dx = cx < r.left ? r.left - cx : (cx > r.right ? cx - r.right : 0);
+      var dy = cy < r.top ? r.top - cy : (cy > r.bottom ? cy - r.bottom : 0);
+      var d = dx * dx + dy * dy;
+      if(d < bestD){ bestD = d; best = wraps[i]; }
+    }
+    return best;
+  }
   function stripFindMark(pg, rect, cx, cy){
     var best = -1, bestD = Math.max(26, markSizePx() * 0.9);
     (pg.marks || []).forEach(function(m, i){
@@ -9431,7 +9475,11 @@
       renderStripMarks(wrap, pg);
       return;
     }
-    if(fx < 0 || fx > 100 || fy < 0 || fy > 100) return;
+    /* no 0–100 rejection here either: a double-tap on the
+       backdrop around the pages is routed to the nearest page
+       by the background fallback below, and its mark simply
+       carries %-coordinates outside that page's range, exactly
+       like a backdrop mark in single mode (see addMarkAt) */
     pushUndo();
     if(!pg.marks) pg.marks = [];
     pg.marks.push({ id: nextMarkId++, x: fx, y: fy });
@@ -9460,6 +9508,48 @@
     }
     stripLastTap = { pg: pg, x: ev.clientX, y: ev.clientY, t: now };
   });
+
+  /* ----- strip background double-tap: the backdrop around the
+     pages (and the gaps between them) resolves to no page box,
+     so the tracker above discards double-taps there — yet a
+     mark belongs on the backdrop just as much as on a page
+     (see addMarkAt in the single-stage section). This
+     scroll-level fallback pairs up such taps and hands them
+     to handleStripDoubleTap for the NEAREST page, whose
+     %-coordinates simply run outside 0–100 there. It stands
+     down whenever a page box is under the finger (a sheet
+     resolves to its page too, via stripWrapFromEvent): those
+     taps are the strip tracker's own business. In the draw /
+     erase / pick modes handleStripDoubleTap itself stands
+     down, exactly as for on-page double-taps. ----- */
+  var stripBgTapDown = null;   // pointer-down record for backdrop double-taps
+  var stripBgLastTap = null;   // {pg, x, y, t}
+  scroll.addEventListener('pointerdown', function(ev){
+    if(overlayOpen || !isStripMode()) return;
+    if(stripWrapFromEvent(ev)) return;
+    stripBgTapDown = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: Date.now() };
+  });
+  window.addEventListener('pointerup', function(ev){
+    if(!stripBgTapDown || ev.pointerId !== stripBgTapDown.id) return;
+    var down = stripBgTapDown; stripBgTapDown = null;
+    var ddx = ev.clientX - down.x, ddy = ev.clientY - down.y;
+    if(ddx * ddx + ddy * ddy > 144 || Date.now() - down.t > 400){ stripBgLastTap = null; return; }
+    if(typeof pointers !== 'undefined' && pointers.size > 1){ stripBgLastTap = null; return; } // part of a pinch
+    var wrap = stripNearestWrap(ev.clientX, ev.clientY);
+    var pg = wrap ? stripPageOfWrap(wrap) : null;
+    if(!wrap || !pg){ stripBgLastTap = null; return; }
+    var now = Date.now();
+    if(stripBgLastTap && stripBgLastTap.pg === pg){
+      var tdx = ev.clientX - stripBgLastTap.x, tdy = ev.clientY - stripBgLastTap.y;
+      if(now - stripBgLastTap.t <= 350 && tdx * tdx + tdy * tdy <= 2304){
+        stripBgLastTap = null;
+        handleStripDoubleTap(pg, wrap, ev.clientX, ev.clientY);
+        return;
+      }
+    }
+    stripBgLastTap = { pg: pg, x: ev.clientX, y: ev.clientY, t: now };
+  });
+  window.addEventListener('pointercancel', function(){ stripBgTapDown = null; stripBgLastTap = null; });
 
   /* ----- strip green marker drawing ----- */
   function cancelStripGreenDrag(){
@@ -9706,6 +9796,10 @@
     if(stripEraserStroke){ stripEraserStroke = null; return; }
     if(ev.pointerType === 'mouse' && ev.button !== 0) return;
     var wrap = stripWrapFromEvent(ev);
+    /* a stroke starting on the backdrop erases for the nearest
+       page, so a backdrop mark sitting in a gap can be erased
+       too (marks are found by on-screen distance either way) */
+    if(!wrap) wrap = stripNearestWrap(ev.clientX, ev.clientY);
     if(!wrap) return;
     var pg = stripPageOfWrap(wrap);
     if(!pg) return;
