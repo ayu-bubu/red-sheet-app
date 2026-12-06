@@ -604,15 +604,23 @@
   .zoom-group{
     display:flex;align-items:center;gap:2px;background:var(--panel);
     background:color-mix(in srgb, var(--panel) calc(var(--btn-alpha) * 100%), transparent);
-    border-radius:999px;padding:3px;
+    border-radius:999px;padding:2px;
     box-shadow:var(--fab-shadow);
   }
   .zoom-group button{
-    width:40px;height:40px;border:0;border-radius:50%;background:transparent;
-    color:var(--ink);font-size:19px;font-weight:800;line-height:1;min-height:2.5rem;
+    width:34px;height:34px;border:0;border-radius:50%;background:transparent;
+    color:var(--ink);font-size:16px;font-weight:800;line-height:1;min-height:2.125rem;
   }
   .zoom-group button:active{background:var(--panel-2)}
-  .zoom-group .zval{font-size:13.5px;font-weight:800;min-width:46px;text-align:center}
+  /* the magnification readout is always on show, sitting
+     statically between the − / ＋ buttons: nothing pops in
+     or fades away, so the pill never changes shape while
+     zooming. The whole group is kept compact — smaller
+     buttons and type than the other floating controls. */
+  .zoom-group .zval{
+    font-size:12px;font-weight:800;text-align:center;white-space:nowrap;flex:none;
+    width:40px;
+  }
   .menu-btn{width:46px;height:46px;border-radius:50%;padding:0}
 
   /* ---------- focus (i) button: directly under the menu button ---------- */
@@ -910,7 +918,9 @@
      Lets the reader load only part of a PDF: 「すべてのページ」
      starts ON (pressed, filled red like the other active
      controls) and the two number fields stay disabled until it
-     is tapped OFF. The chosen range is shared by every way a
+     is tapped OFF — or until a number field itself is tapped,
+     which turns it off and focuses that field (see
+     wireRangeRowTap in the script). The chosen range is shared by every way a
      file can enter — 開く / ページを追加 / ページ管理からの
      追加 / ドラッグ＆ドロップ — because they all funnel into
      handleFiles (see the file-loading section in the script).
@@ -1167,7 +1177,9 @@
   .confirm-box{
     background:var(--bg);border-radius:18px;box-shadow:var(--shadow);
     width:min(360px,94vw);
-    padding:20px 18px calc(18px + env(safe-area-inset-bottom));
+    /* centred like the start card, so no safe-area inset in
+       the padding either (see .start-card) */
+    padding:20px 18px;
     /* only the box moves: it starts slightly low and rises
        into place when the backdrop gains .show */
     transform:translateY(18px);transition:transform .25s ease;
@@ -1176,6 +1188,22 @@
   .confirm-msg{font-size:15px;font-weight:700;line-height:1.7;margin:0 0 16px}
   .confirm-btns{display:flex;gap:8px}
   .confirm-btns .btn{flex:1;justify-content:center}
+  /* optional third button under the はい／いいえ pair, shown
+     only when askYesNo is given altText (the big-PDF warning
+     uses it for 「ページを指定して読み込む」) */
+  .confirm-alt{width:100%;justify-content:center;margin-top:8px}
+  .confirm-alt[hidden]{display:none}
+  /* the page-range row askPageRangeLoad swaps into the dialog:
+     same one-line shape as the drawer's .pdf-range-inputs */
+  .confirm-range{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;margin:-2px 0 14px}
+  .confirm-range[hidden]{display:none}
+  .confirm-range label{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:700;white-space:nowrap;flex:none}
+  .confirm-range input[type="number"]{
+    width:56px;padding:8px 4px;border-radius:10px;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink);font-size:16px;font-weight:700;font-family:inherit;
+    text-align:center;
+  }
+  .confirm-range .confirm-range-sep{font-weight:800;color:var(--ink-2);flex:none}
 
   /* ---------- long-press radial menu （シートの追加・削除・固定・濃さ） ----------
      Holding a finger (or the mouse) on the document — anywhere
@@ -1474,6 +1502,59 @@
   .pick-bar [hidden]{display:none !important}
   .pick-tol{flex:1 1 100%}
 
+  /* ---------- start screen （起動時のファイル選択カード） ----------
+     The first thing on screen when the page loads: a dim
+     full-screen backdrop with one centred card holding the
+     same choices the drawer's ファイル view offers — the
+     「PDF・画像を開く」 button (a label for the same
+     #fileInput, so the pick flows through the exact same
+     handleFiles path), the PDF page-range picker (a mirror
+     of the drawer's, writing into the same range state) and
+     「サンプルで試す」. Picking a file does NOT close it by
+     itself: the card goes away only once a document has
+     actually loaded (see hideStartScreen, called from
+     loadFiles) or the sample button is tapped, so a cancelled
+     picker, a failed load or a declined 30-page confirmation
+     leaves the card up for another try. Files can also be
+     dropped onto the backdrop, like onto the stage. The
+     backdrop sizes itself with 100svh for the same iPhone
+     reason as the confirmation dialog's backdrop, and sits
+     above the floating controls (z 30) and the drawer
+     (z 41), below the toast (z 60) and the confirmation
+     dialog (z 65) — the 30-page question must be able to
+     appear over it. */
+  .start-backdrop{
+    position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;height:100svh;
+    background:rgba(15,10,20,.5);z-index:52;
+    display:flex;align-items:center;justify-content:center;padding:18px;
+    touch-action:none;
+  }
+  .start-backdrop[hidden]{display:none}
+  .start-card{
+    background:var(--panel);border:1px solid var(--line);border-radius:18px;
+    box-shadow:var(--shadow);
+    width:min(400px,94vw);max-height:88vh;max-height:88dvh;overflow-y:auto;
+    /* plain padding on every side: the card is centred in its
+       backdrop, never docked to the screen edge, so folding
+       env(safe-area-inset-bottom) into the bottom padding only
+       inflated it — inside the app webview that inset is the
+       shell's whole bottom-bar height (~83px), which showed up
+       as a tall band of dead white space under the buttons */
+    padding:20px 18px;
+    animation:startPop .25s ease;
+  }
+  @keyframes startPop{
+    from{opacity:0;transform:translateY(14px) scale(.98)}
+    to{opacity:1;transform:none}
+  }
+  @media (prefers-reduced-motion: reduce){
+    .start-card{animation:none}
+  }
+  .start-card h2{font-size:17px;margin:0 0 4px;font-weight:800}
+  .start-card .hint{font-size:12.5px;color:var(--ink-2);margin:0 0 14px;line-height:1.6}
+  .start-open-btn{width:100%;justify-content:center}
+  .start-sample-btn{width:100%;justify-content:center;margin-top:12px}
+
 </style>
 </head>
 <body>
@@ -1615,6 +1696,41 @@
       <label for="pickTolRange">色の効果範囲 <span class="val-wrap"><output id="pickTolOut">10</output></span></label>
       <input type="range" id="pickTolRange" min="0" max="100" value="10" step="1" />
     </div>
+  </div>
+</div>
+
+<!-- ===== start screen （起動時のファイル選択カード） =====
+     Shown on top of everything when the page loads. The
+     「PDF・画像を開く」 button is a label for the drawer's
+     #fileInput, so choosing files here runs through exactly
+     the same loading path as choosing them from the menu;
+     the page-range picker below it mirrors the drawer's own
+     picker (the script keeps the two in step). The card
+     closes once a document actually loads, or when
+     「サンプルで試す」 is tapped. -->
+<div class="start-backdrop" id="startBackdrop">
+  <div class="start-card" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+    <h2 id="startTitle">ファイルを開く</h2>
+    <p class="hint">教科書やプリントのPDF・画像を開いて、赤シートで答えを隠して覚えられます。</p>
+    <label class="btn primary file-label start-open-btn" for="fileInput" role="button" tabindex="0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+      PDF・画像を開く
+    </label>
+    <div class="pdf-range" id="startPdfRangeBox">
+      <div class="pdf-range-head">
+        <span class="pdf-range-title">読み込むページ（PDF）</span>
+        <button class="btn pdf-all-btn sel" type="button" id="startPdfAllBtn" aria-pressed="true">すべてのページ</button>
+      </div>
+      <div class="pdf-range-inputs">
+        <label><input type="number" id="startPdfFrom" min="1" step="1" value="1" inputmode="numeric" disabled aria-label="読み込む開始ページ" /> ページから</label>
+        <span class="pdf-range-sep" aria-hidden="true">〜</span>
+        <label><input type="number" id="startPdfTo" min="1" step="1" placeholder="最後" inputmode="numeric" disabled aria-label="読み込む終了ページ" /> ページまで</label>
+      </div>
+    </div>
+    <button class="btn start-sample-btn" id="startSampleBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 5h16M4 10h10M4 15h16M4 20h7"/></svg>
+      サンプルで試す
+    </button>
   </div>
 </div>
 
@@ -1895,17 +2011,15 @@
       <input type="range" id="warmRange" min="0" max="100" value="20" step="5" />
       <p class="hint" style="margin:4px 0 0">ダークモードのときだけ、赤シートも含めた全体の上から淡いベージュのフィルターをかけて、白のまぶしさをおさえます。シートで隠れる具合は元の色のまま変わりません。強さを上げるほど全体が暗くなります。ライトモードではかかりません。0%でオフになります。</p>
     </div>
+    <div class="ctl" style="margin-top:14px">
+      <label for="btnAlphaRange">ボタンの不透明度 <span class="val-wrap"><output id="btnAlphaOut">70%</output><button class="reset-btn" type="button" data-reset-for="btnAlphaRange" title="初期値に戻す" aria-label="ボタンの不透明度を初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
+      <input type="range" id="btnAlphaRange" min="30" max="100" value="70" step="5" />
+      <p class="hint" style="margin:4px 0 0">浮いているボタンの背景だけが透けます。アイコンや文字は残るので、読みにくくなりにくいです。下げるほど下の紙が見えやすくなります。</p>
+    </div>
   </section>
 
   <section class="card" aria-label="その他の設定">
     <h4 class="set-group">その他</h4>
-    <div class="grid">
-      <div class="ctl">
-        <label for="btnAlphaRange">ボタンの不透明度 <span class="val-wrap"><output id="btnAlphaOut">70%</output><button class="reset-btn" type="button" data-reset-for="btnAlphaRange" title="初期値に戻す" aria-label="ボタンの不透明度を初期値に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button></span></label>
-        <input type="range" id="btnAlphaRange" min="30" max="100" value="70" step="5" />
-        <p class="hint" style="margin:4px 0 0">浮いているボタンの背景だけが透けます。アイコンや文字は残るので、読みにくくなりにくいです。下げるほど下の紙が見えやすくなります。</p>
-      </div>
-    </div>
     <div class="switchrow">
       <span>ページごとにシート位置を保存</span>
       <span class="spacer"></span>
@@ -2053,10 +2167,16 @@
 <div class="confirm-backdrop" id="confirmBackdrop" hidden>
   <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirmMsg">
     <p class="confirm-msg" id="confirmMsg"></p>
+    <div class="confirm-range" id="confirmRange" hidden>
+      <label><input type="number" id="confirmRangeFrom" min="1" step="1" value="1" inputmode="numeric" aria-label="読み込む開始ページ" /> ページから</label>
+      <span class="confirm-range-sep" aria-hidden="true">〜</span>
+      <label><input type="number" id="confirmRangeTo" min="1" step="1" placeholder="最後" inputmode="numeric" aria-label="読み込む終了ページ" /> ページまで</label>
+    </div>
     <div class="confirm-btns">
       <button class="btn" type="button" id="confirmNo">いいえ</button>
       <button class="btn danger" type="button" id="confirmYes">はい</button>
     </div>
+    <button class="btn confirm-alt" type="button" id="confirmAlt" hidden></button>
   </div>
 </div>
 
@@ -6828,15 +6948,30 @@
      area, or Escape simply closes it and nothing happens.
      opts.noText relabels the negative button (the 30ページ
      warnings below use 「キャンセル」 instead of 「いいえ」),
-     and opts.onNo runs when the dialog closes any way other
-     than 「はい」. */
+     opts.yesText relabels the positive one, opts.onNo runs
+     when the dialog closes any way other than 「はい」, and
+     opts.altText / opts.onAlt add a third, full-width button
+     under the pair (the 30ページ warning's
+     「ページを指定して読み込む」) whose tap closes the
+     dialog and runs onAlt — neither the はい nor the
+     cancel path. Every call first resets the parts the
+     page-range step (askPageRangeLoad) borrows: the range
+     row goes back to hidden and the button labels to this
+     call's own. */
   var confirmBackdrop = document.getElementById('confirmBackdrop');
   var yesNoCb = null;
   var yesNoNoCb = null;
+  var yesAltCb = null;
   function askYesNo(msg, onYes, opts){
     opts = opts || {};
     document.getElementById('confirmMsg').textContent = msg;
     document.getElementById('confirmNo').textContent = opts.noText || 'いいえ';
+    document.getElementById('confirmYes').textContent = opts.yesText || 'はい';
+    var altBtn = document.getElementById('confirmAlt');
+    yesAltCb = opts.onAlt || null;
+    if(opts.altText){ altBtn.textContent = opts.altText; altBtn.hidden = false; }
+    else altBtn.hidden = true;
+    document.getElementById('confirmRange').hidden = true;
     yesNoCb = onYes;
     yesNoNoCb = opts.onNo || null;
     confirmBackdrop.hidden = false;
@@ -6853,6 +6988,7 @@
     confirmBackdrop.hidden = true;
     yesNoCb = null;
     yesNoNoCb = null;
+    yesAltCb = null;
     if(noCb) noCb();
   }
   function yesNoIsOpen(){ return confirmBackdrop.classList.contains('show'); }
@@ -6863,6 +6999,17 @@
     if(cb) cb();
   });
   document.getElementById('confirmNo').addEventListener('click', closeYesNo);
+  document.getElementById('confirmAlt').addEventListener('click', function(){
+    var cb = yesAltCb;
+    // the alt path is neither はい nor a cancel: drop both
+    // stored callbacks before closing, then run onAlt
+    yesNoCb = null;
+    yesNoNoCb = null;
+    yesAltCb = null;
+    confirmBackdrop.classList.remove('show');
+    confirmBackdrop.hidden = true;
+    if(cb) cb();
+  });
   confirmBackdrop.addEventListener('click', function(e){
     if(e.target === confirmBackdrop) closeYesNo();
   });
@@ -7143,6 +7290,9 @@
     else stage.style.width = zoom + '%';
     document.getElementById('zoomVal').textContent = Math.round(zoom) + '%';
   }
+  /* The zoom readout between the − / ＋ buttons is always
+     visible and simply updated by applyZoom above — it never
+     appears or disappears on its own. */
   /* Zoom while keeping the document point under (ax, ay) fixed on
      screen: the viewport centre for the +/− buttons, the midpoint
      between the two fingers for a pinch. */
@@ -7564,6 +7714,31 @@
     if(!pdfRangeAll) pdfFromInput.focus();
   });
   syncPdfRangeUI();
+  /* tapping the number fields themselves also turns
+     「すべてのページ」 off and puts the cursor in the tapped
+     field: the fields are where a reader naturally taps first
+     when they want to type a page number, and while the mode
+     is on they are disabled — a state that gives no hint the
+     button above has to be tapped first. A disabled input
+     never receives the tap (the click lands on its label, or
+     the row around it), so the row listens instead: it
+     switches the mode off, syncs both pickers and focuses the
+     field that was tapped. A scroll gesture in the drawer
+     never reaches this handler, because it cancels the click. */
+  function wireRangeRowTap(row){
+    if(!row) return;
+    row.addEventListener('click', function(e){
+      if(!pdfRangeAll) return;
+      var label = (e.target && e.target.closest) ? e.target.closest('label') : null;
+      var input = label ? label.querySelector('input[type="number"]') : null;
+      if(!input) input = row.querySelector('input[type="number"]');
+      pdfRangeAll = false;
+      syncPdfRangeUI();
+      syncStartRangeUI();
+      if(input) input.focus();
+    });
+  }
+  wireRangeRowTap(pdfFromInput.closest('.pdf-range-inputs'));
   function getPdfPageRange(){
     if(pdfRangeAll) return null;
     var f = parseInt(pdfFromInput.value, 10);
@@ -7625,6 +7800,50 @@
     if(isImageFile(file)) return createImagePage(file).then(function(p){ return [p]; });
     return Promise.reject(new Error('type'));
   }
+  /* The 30ページ warning's third button: instead of loading
+     everything or cancelling, the reader can type a page
+     range into the same confirmation dialog and load just
+     that. The dialog is re-opened in a range step — the
+     shared confirm box with its #confirmRange row unhidden
+     and the pair relabelled キャンセル／読み込む — and the
+     typed range is written into the shared page-range state
+     (the drawer's fields, which getPdfPageRange reads when
+     the load runs), so the choice stays in effect for the
+     next file too, exactly as if it had been typed into the
+     picker. Cancelling this step loads nothing and releases
+     the counted PDF documents, like cancelling the warning
+     itself. */
+  function askPageRangeLoad(total, supported, mode, skipped){
+    var rangeRow = document.getElementById('confirmRange');
+    var fromIn = document.getElementById('confirmRangeFrom');
+    var toIn = document.getElementById('confirmRangeTo');
+    document.getElementById('confirmMsg').textContent = '読み込むページを指定してください（合計' + total + 'ページ）';
+    document.getElementById('confirmNo').textContent = 'キャンセル';
+    document.getElementById('confirmYes').textContent = '読み込む';
+    document.getElementById('confirmAlt').hidden = true;
+    fromIn.value = pdfRangeAll ? '1' : (pdfFromInput.value || '1');
+    toIn.value = pdfRangeAll ? '' : pdfToInput.value;
+    rangeRow.hidden = false;
+    yesAltCb = null;
+    yesNoCb = function(){
+      rangeRow.hidden = true;
+      pdfRangeAll = false;
+      pdfFromInput.value = fromIn.value;
+      pdfToInput.value = toIn.value;
+      syncPdfRangeUI();
+      syncStartRangeUI();
+      loadFiles(supported, mode, skipped);
+    };
+    yesNoNoCb = function(){
+      rangeRow.hidden = true;
+      dropCountedPdfDocs();
+    };
+    confirmBackdrop.hidden = false;
+    // same reflow trick as askYesNo, so the box still rises in
+    void confirmBackdrop.offsetWidth;
+    confirmBackdrop.classList.add('show');
+    fromIn.focus();
+  }
   /* Load one or more files as pages. mode 'replace' swaps the whole
      document; mode 'append' adds the new pages after the current
      ones (the built-in sample is replaced, not kept) and jumps to
@@ -7633,7 +7852,10 @@
      when the document would reach 30 pages in total, a
      confirmation （はい／キャンセル） asks first, because a
      document that large can take a while to load — choosing
-     キャンセル loads nothing and leaves the document untouched. */
+     キャンセル loads nothing and leaves the document untouched,
+     and the third button （ページを指定して読み込む） swaps
+     the dialog to a page-range step (askPageRangeLoad) that
+     loads only the typed range. */
   function handleFiles(fileList, mode){
     var files = Array.prototype.slice.call(fileList || []);
     if(!files.length) return;
@@ -7661,7 +7883,9 @@
       if(total >= 30){
         askYesNo('合計' + total + 'ページになります。読み込みに時間がかかるかもしれませんが、よろしいですか？', function(){
           loadFiles(supported, mode, skipped);
-        }, { noText: 'キャンセル', onNo: dropCountedPdfDocs });
+        }, { noText: 'キャンセル', onNo: dropCountedPdfDocs,
+             altText: 'ページを指定して読み込む',
+             onAlt: function(){ askPageRangeLoad(total, supported, mode, skipped); } });
       } else {
         loadFiles(supported, mode, skipped);
       }
@@ -7702,6 +7926,7 @@
       }
       clearUndo(); // a new document starts with a fresh undo history
       closeConvPanel(); // the panel's page may have been replaced by the load
+      hideStartScreen(); // a document actually loaded: the start screen's job is done
       if(mode === 'append'){
         if(isSampleDoc()){
           pages = newPages;
@@ -7845,6 +8070,73 @@
     setDrawer(false);
     refreshStripFull(true);
     toast('サンプルを表示しました。');
+  });
+
+  /* ---------- start screen （起動時のファイル選択カード） ----------
+     The card in #startBackdrop is on screen from the moment
+     the page loads (it is plain visible HTML; nothing shows
+     it from script). Its 「PDF・画像を開く」 button is a
+     label for #fileInput, so files picked there take the
+     ordinary change → handleFiles('replace') path, and the
+     card itself is dismissed from loadFiles once pages have
+     actually loaded (via hideStartScreen, called there) — picking and
+     then cancelling the 30-page confirmation, or a load that
+     yields no pages, leaves the card up so another file (or
+     the sample) can be chosen. 「サンプルで試す」 dismisses
+     it directly, mirroring the drawer's sample button minus
+     the drawer handling. The card's page-range picker is a
+     mirror of the drawer's: its 「すべてのページ」 button
+     clicks the real one (so the shared pdfRangeAll state and
+     the drawer's own UI stay the single source of truth) and
+     its number fields write straight into the drawer's
+     fields, which are what getPdfPageRange reads at load
+     time; syncStartRangeUI then paints the card's side from
+     that shared state. */
+  var startBackdrop = document.getElementById('startBackdrop');
+  var startAllBtn = document.getElementById('startPdfAllBtn');
+  var startFromInput = document.getElementById('startPdfFrom');
+  var startToInput = document.getElementById('startPdfTo');
+  function hideStartScreen(){
+    if(startBackdrop) startBackdrop.hidden = true;
+  }
+  function syncStartRangeUI(){
+    startAllBtn.classList.toggle('sel', pdfRangeAll);
+    startAllBtn.setAttribute('aria-pressed', String(pdfRangeAll));
+    startFromInput.disabled = pdfRangeAll;
+    startToInput.disabled = pdfRangeAll;
+    startFromInput.value = pdfFromInput.value;
+    startToInput.value = pdfToInput.value;
+  }
+  startAllBtn.addEventListener('click', function(){
+    pdfAllBtn.click();
+    syncStartRangeUI();
+    if(!pdfRangeAll) startFromInput.focus();
+  });
+  startFromInput.addEventListener('input', function(){ pdfFromInput.value = startFromInput.value; });
+  startToInput.addEventListener('input', function(){ pdfToInput.value = startToInput.value; });
+  syncStartRangeUI();
+  // tapping this card's (disabled) number fields turns
+  // 「すべてのページ」 off too, exactly like the drawer's
+  // row (see wireRangeRowTap in the page-range section)
+  wireRangeRowTap(startFromInput.closest('.pdf-range-inputs'));
+  document.getElementById('startSampleBtn').addEventListener('click', function(){
+    hideStartScreen();
+    drawSample();
+    refreshStripFull(true);
+    toast('サンプルを表示しました。');
+  });
+  /* dropping files onto the start backdrop loads them exactly
+     like dropping them onto the stage (which the backdrop
+     covers while it is up): onto the sample it replaces,
+     onto a real document it appends */
+  ['dragenter','dragover'].forEach(function(t){
+    startBackdrop.addEventListener(t, function(e){ e.preventDefault(); });
+  });
+  startBackdrop.addEventListener('drop', function(e){
+    e.preventDefault();
+    var dropped = e.dataTransfer && e.dataTransfer.files;
+    if(!dropped || !dropped.length) return;
+    handleFiles(dropped, isSampleDoc() ? 'replace' : 'append');
   });
 
   ['dragenter','dragover'].forEach(function(t){
