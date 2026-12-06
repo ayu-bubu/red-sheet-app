@@ -1166,6 +1166,110 @@
   .drive-item .d-rename-input{flex:1;min-width:0;font-size:13px;font-weight:700;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-height:2rem}
   .drive-empty{font-size:12.5px;color:var(--ink-2);margin:10px 0 0;line-height:1.6}
 
+  /* ---------- library page （ライブラリ：本棚の全画面ページ） ----------
+     A full-screen page of its own (not a drawer view), opened
+     from the menu's 「ライブラリ」 entry or the start card's
+     「ライブラリを開く」 button. Two shelves — Googleドライブ
+     and この端末 — switch under the header's tab row; each is a
+     grid of book-like covers. A cover prefers the file's
+     thumbnail (Drive's thumbnailLink on the drive shelf, a
+     locally rendered first page / picture on the device
+     shelf); a file without one gets a placeholder cover
+     carrying its name. z 56 puts the page above the drawer
+     (41) and the start screen (52) it is opened from, and
+     below the toast (60) and the confirmation dialog (65)
+     its delete prompts use. */
+  .library-page{
+    position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh;height:100svh;
+    background:var(--bg);z-index:56;
+    display:flex;flex-direction:column;
+    touch-action:manipulation;
+  }
+  .library-page[hidden]{display:none}
+  .library-head{
+    display:flex;align-items:center;gap:8px;flex:none;
+    padding:calc(10px + env(safe-area-inset-top)) 14px 10px;
+    border-bottom:1px solid var(--line);
+  }
+  .library-title{font-size:17px;font-weight:800;margin:0;flex:1}
+  .library-refresh{
+    flex:none;min-height:2.2rem;padding:5px 13px;border-radius:9px;
+    border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    font-size:12.5px;font-weight:700;line-height:1.2;
+  }
+  .library-refresh:active{background:var(--panel-2)}
+  .library-close{
+    width:38px;height:38px;border:0;background:transparent;box-shadow:none;flex:none;
+    color:var(--ink);font-size:19px;font-weight:800;line-height:1;padding:0;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  .library-close:active{color:var(--ink-2)}
+  .library-tabs{
+    display:flex;gap:4px;flex:none;margin:12px 14px 0;padding:4px;
+    background:var(--panel-2);border-radius:12px;
+  }
+  .library-tab{
+    flex:1;min-height:2.4rem;border:0;border-radius:9px;background:transparent;
+    color:var(--ink-2);font-size:13.5px;font-weight:700;padding:6px 4px;line-height:1.2;
+  }
+  .library-tab.sel{background:var(--panel);color:var(--ink);box-shadow:0 1px 5px rgba(20,10,30,.16)}
+  .library-body{
+    flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    padding:16px 14px calc(22px + env(safe-area-inset-bottom));
+  }
+  .library-inner{max-width:1080px;margin:0 auto}
+  .lib-status{font-size:12px;color:var(--ink-2);margin:0 0 12px;min-height:1em}
+  .lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:18px 12px}
+  .lib-card{display:flex;flex-direction:column;min-width:0}
+  .lib-cover{
+    position:relative;display:block;width:100%;aspect-ratio:3/4;padding:0;
+    border:1px solid var(--line);border-radius:8px;overflow:hidden;
+    background:var(--panel-2);box-shadow:0 3px 8px rgba(20,10,30,.12);
+  }
+  .lib-cover:active{filter:brightness(.94)}
+  .lib-cover img{width:100%;height:100%;object-fit:cover;display:block}
+  .lib-cover-ph{
+    position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;padding:14px 8px 10px;
+  }
+  .lib-cover-ph .ph-name{
+    font-size:11.5px;font-weight:700;color:var(--ink);line-height:1.5;text-align:center;
+    word-break:break-all;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .lib-kind{
+    position:absolute;top:6px;left:6px;z-index:1;
+    font-size:10px;font-weight:800;padding:2px 7px;border-radius:99px;
+    background:var(--panel);border:1px solid var(--line);color:var(--ink-2);
+  }
+  .lib-name{
+    background:none;border:0;color:var(--ink);text-align:left;padding:7px 2px 0;
+    font-size:12px;font-weight:700;line-height:1.45;min-height:2rem;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all;
+  }
+  .lib-meta{font-size:10.5px;color:var(--ink-2);padding:2px 2px 0;line-height:1.4;min-height:1em}
+  .lib-acts{display:flex;gap:5px;margin-top:6px}
+  .lib-act{
+    flex:1;min-height:1.9rem;padding:3px 4px;border-radius:8px;
+    border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    font-size:11px;font-weight:700;line-height:1.2;
+  }
+  .lib-act:active{background:var(--panel-2)}
+  .lib-act.danger{color:var(--red)}
+  .lib-empty{font-size:12.5px;color:var(--ink-2);line-height:1.6;margin:6px 0 0}
+  .lib-empty[hidden]{display:none}
+  .lib-note{text-align:center;padding:36px 12px 12px}
+  .lib-note[hidden]{display:none}
+  .lib-note p{font-size:13px;color:var(--ink-2);line-height:1.7;margin:0 auto 16px;max-width:420px}
+  .lib-note .btn{justify-content:center;min-width:min(260px,80%)}
+  .lib-note .lib-note-sub{margin:14px auto 0}
+  .lib-rename-input{
+    width:100%;font-size:13px;font-weight:700;color:var(--ink);
+    background:var(--panel);border:1px solid var(--line);border-radius:8px;
+    padding:7px 9px;min-height:2rem;
+  }
+  .lib-rename-row{display:flex;gap:5px;margin-top:6px}
+  .start-library-btn{width:100%;justify-content:center;margin-top:12px}
+
   .grid{display:grid;grid-template-columns:1fr;gap:12px}
   .ctl label{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:2px}
   .ctl label output{color:var(--red);font-weight:800}
@@ -1978,6 +2082,54 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 5h16M4 10h10M4 15h16M4 20h7"/></svg>
       サンプルで試す
     </button>
+    <button class="btn start-library-btn" id="startLibraryBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+      ライブラリを開く
+    </button>
+  </div>
+</div>
+
+<!-- ===== library page （ライブラリ：本棚の全画面ページ） =====
+     Two shelves under one header: 「Googleドライブ」 (the
+     redsheet-web folder's files, cover thumbnails from the
+     Drive API) and 「この端末」 (copies of opened files kept
+     in IndexedDB on this device, openable offline). A card
+     tap opens the file; each card also carries 名前変更 and
+     削除. While Drive is unlinked, the drive shelf shows a
+     連携 prompt in place of the grid. The drawer's own
+     Googleドライブ view keeps its list as before — this page
+     is the bookshelf, not a replacement for it. -->
+<div class="library-page" id="libraryPage" hidden role="dialog" aria-modal="true" aria-label="ライブラリ">
+  <div class="library-head">
+    <h2 class="library-title">ライブラリ</h2>
+    <button class="library-refresh" type="button" id="libraryRefreshBtn">更新</button>
+    <button class="library-close" type="button" id="libraryCloseBtn" aria-label="ライブラリを閉じる">✕</button>
+  </div>
+  <div class="library-tabs" role="tablist" aria-label="ライブラリの棚">
+    <button class="library-tab sel" type="button" id="libTabDrive" role="tab" aria-selected="true">Googleドライブ</button>
+    <button class="library-tab" type="button" id="libTabLocal" role="tab" aria-selected="false">この端末</button>
+  </div>
+  <div class="library-body" id="libraryBody">
+    <div class="library-inner">
+      <div id="libDrivePanel">
+        <div class="lib-note" id="libDriveNote" hidden>
+          <p>Googleドライブと連携すると、「redsheet-web」フォルダのファイルが本棚のように並び、タップですぐ開けます。</p>
+          <button class="btn primary" type="button" id="libDriveConnectBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.48A4 4 0 0 0 6 19h11.5Z"/></svg>
+            Googleドライブと連携する
+          </button>
+          <p class="lib-note-sub" id="libDriveNoteSub"></p>
+        </div>
+        <p class="lib-status" id="libDriveStatus"></p>
+        <div class="lib-grid" id="libDriveGrid"></div>
+        <p class="lib-empty" id="libDriveEmpty" hidden>まだファイルがありません。PDFや画像を開くと、ここに自動で保存されます。</p>
+      </div>
+      <div id="libLocalPanel" hidden>
+        <p class="lib-status" id="libLocalStatus"></p>
+        <div class="lib-grid" id="libLocalGrid"></div>
+        <p class="lib-empty" id="libLocalEmpty" hidden>まだファイルがありません。PDFや画像を開くと、この端末に自動で保存されます。</p>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -2022,6 +2174,11 @@
       <span class="mi-label">Googleドライブ</span>
       <span class="mi-arrow" aria-hidden="true">›</span>
     </button>
+    <button class="menu-item" type="button" id="menuLibraryBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+      <span class="mi-label">ライブラリ</span>
+      <span class="mi-arrow" aria-hidden="true">›</span>
+    </button>
     <div class="menu-divider" role="separator" aria-hidden="true"></div>
     <button class="menu-item" type="button" id="menuPagesBtn" data-view="pages">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
@@ -2048,7 +2205,7 @@
     <p class="autosave-time" id="menuAutosaveTime" hidden>
       <span id="menuAutosaveTimeText"></span>
     </p>
-    <p class="version-label" id="menuVersion">indev 2.4</p>
+    <p class="version-label" id="menuVersion">indev 2.5</p>
   </div>
 
   <div class="drawer-view" id="view-file" hidden>
@@ -2521,7 +2678,7 @@
   <div class="drawer-view" id="view-about" hidden>
   <section class="card" aria-label="バージョン情報">
     <h3>バージョン情報</h3>
-    <p class="about-version" id="aboutVersion">indev 2.4</p>
+    <p class="about-version" id="aboutVersion">indev 2.5</p>
   </section>
   <section class="card" aria-label="プライバシーについて">
     <h3>プライバシーについて</h3>
@@ -3008,7 +3165,8 @@
   function anyOverlayOpen(){
     return overlayOpen
       || drawer.classList.contains('open')
-      || document.getElementById('exportResultBackdrop').classList.contains('show');
+      || document.getElementById('exportResultBackdrop').classList.contains('show')
+      || !document.getElementById('libraryPage').hidden;
   }
   /* Engage the lock the moment the menu button is PRESSED, not
      when its click lands. On iPhone a swipe that starts in the
@@ -3045,7 +3203,7 @@
   window.addEventListener('pointerdown', function(ev){
     if(!anyOverlayOpen()) return;
     var t = ev.target;
-    if(t && t.closest && (t.closest('#drawer') || t.closest('#exportResultBackdrop') || t.closest('#confirmBackdrop'))) return;
+    if(t && t.closest && (t.closest('#drawer') || t.closest('#exportResultBackdrop') || t.closest('#confirmBackdrop') || t.closest('#libraryPage'))) return;
     if(t === menuBtn) return;
     ev.stopPropagation();
   }, true);
@@ -7948,6 +8106,7 @@
       // an open confirmation closes on its own first; the drawer
       // stays as it is
       if(yesNoIsOpen()){ closeYesNo(); return; }
+      if(!document.getElementById('libraryPage').hidden){ closeLibraryPage(); return; }
       setDrawer(false); setPagesPanel(false);
     }
   });
@@ -8844,6 +9003,12 @@
          section; it is a no-op while unlinked, and files that
          were opened FROM the library skip the round trip) */
       driveOnFilesOpened(supported);
+      /* the same opened files also join this device's own
+         library (IndexedDB), so they can be reopened from the
+         ライブラリ page's この端末 shelf even offline
+         (localLibOnFilesOpened is a hoisted function
+         declaration from the library section) */
+      localLibOnFilesOpened(supported);
     });
   }
   function handleFile(file){ if(file) handleFiles([file], 'replace'); }
@@ -12132,6 +12297,7 @@
              library too while linked (same hook as the
              document loader; library-opened files skip it) */
           driveOnFilesOpened([file]);
+          localLibOnFilesOpened([file]);
         }, function(err){
           setSessionBusy(false);
           toast('保存ファイルの読み込みに失敗しました。');
@@ -12736,6 +12902,9 @@
       disc.hidden = true;
       lib.hidden = true;
     }
+    /* the library page's drive shelf follows the same state
+       (its 連携 prompt appears / clears with the connection) */
+    syncLibDriveNote();
   }
 
   /* ----- sign-in (token model) ----- */
@@ -12785,7 +12954,10 @@
     });
     return true;
   }
-  document.getElementById('driveConnectBtn').addEventListener('click', function(){
+  /* the one 連携 flow, shared by the drive view's button and
+     the library page's unlinked prompt (driveRequestConnect is
+     called from the library section below) */
+  function driveRequestConnect(){
     driveWaitForGis(20).then(function(ok){
       if(!ok || !driveEnsureTokenClient()){
         toast('連携の準備ができませんでした。通信状態を確認して、もう一度お試しください。');
@@ -12794,7 +12966,8 @@
       try{ driveTokenClient.requestAccessToken({ prompt: '' }); }
       catch(e){ toast('連携できませんでした。もう一度お試しください。'); }
     });
-  });
+  }
+  document.getElementById('driveConnectBtn').addEventListener('click', driveRequestConnect);
   document.getElementById('driveDisconnectBtn').addEventListener('click', function(){
     var tok = driveToken;
     driveToken = null;
@@ -12921,7 +13094,7 @@
     driveLibBusy = true;
     driveEnsureFolder().then(function(folderId){
       var q = "'" + folderId + "' in parents and trashed = false";
-      var fields = 'files(id,name,mimeType,size,modifiedTime)';
+      var fields = 'files(id,name,mimeType,size,modifiedTime,thumbnailLink)';
       return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) +
         '&orderBy=' + encodeURIComponent('modifiedTime desc') +
         '&fields=' + encodeURIComponent(fields));
@@ -12932,6 +13105,8 @@
       driveLibBusy = false;
       var info = document.getElementById('driveLibInfo');
       if(info) info.textContent = '一覧を取得できませんでした。';
+      var shelfStatus = document.getElementById('libDriveStatus');
+      if(shelfStatus && driveConnected()) shelfStatus.textContent = '一覧を取得できませんでした。';
     });
   }
   document.getElementById('driveRefreshBtn').addEventListener('click', driveRefreshLibrary);
@@ -12948,6 +13123,10 @@
     }
     files.forEach(function(f){ list.appendChild(driveItemEl(f)); });
     if(info) info.textContent = files.length ? '全' + files.length + '件' : '';
+    /* the same listing also feeds the library page's
+       bookshelf grid (renderDriveShelf is a hoisted function
+       declaration from the library section) */
+    renderDriveShelf(files);
   }
   function driveItemEl(f){
     var row = document.createElement('div');
@@ -13004,6 +13183,7 @@
          anyway — the same-name update cannot duplicate) */
       setTimeout(function(){ driveSuppressUpload = false; }, 5 * 60 * 1000);
       setDrawer(false);
+      closeLibraryPage();
       if(/\.json$/i.test(file.name)) loadSessionFile(file);
       else handleFiles([file], 'replace');
     }, function(){
@@ -13139,6 +13319,524 @@
     if(document.hidden) driveAutosaveTick();
   });
   syncDriveUI();
+
+  /* ---------- library page （ライブラリ） ----------
+     The full-screen bookshelf described in the markup: two
+     shelves under one tab row.
+
+     Googleドライブ shelf: the very listing driveRefreshLibrary
+     already fetches for the drawer's list view — the same
+     fetch now also renders this grid (see renderDriveShelf,
+     called from renderDriveLibrary), so the two views never
+     disagree. A card's cover is the file's thumbnailLink
+     (the Drive API's own render of page 1 for a PDF, of the
+     picture itself for an image), sized up from the default
+     =s220 to =s400 for the larger cover; a file with no
+     thumbnail — or one whose thumbnail fails to load — gets
+     a placeholder cover carrying its name. Opening, renaming
+     and deleting reuse the drive section's machinery
+     (driveOpenFile / driveAskDelete, the same PATCH calls).
+
+     この端末 shelf: a library of this device's own, in
+     IndexedDB. Every file the reader opens (the same two
+     hooks that feed the drive library) is copied here under
+     its name — a same-named file updates in place — with a
+     cover rendered locally: an image is downscaled, a PDF's
+     first page is rasterised through the already-loaded
+     pdf.js. The copies live entirely on the device, so this
+     shelf opens, renames and deletes with no network at all.
+     As with the drive side, everything is best-effort: no
+     IndexedDB, a full quota or a failed thumbnail simply
+     leaves the shelf (or that cover) out, and the rest of
+     the app is untouched. */
+  var libCurrentTab = 'drive';
+  var libLocalThumbUrls = [];
+
+  function openLibraryPage(tab){
+    if(tab === 'drive' || tab === 'local') libCurrentTab = tab;
+    document.getElementById('libraryPage').hidden = false;
+    syncLibraryTabs();
+    refreshLibraryShelf();
+  }
+  function closeLibraryPage(){
+    document.getElementById('libraryPage').hidden = true;
+    libLocalThumbUrls.forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(e){} });
+    libLocalThumbUrls = [];
+  }
+  function syncLibraryTabs(){
+    var drive = libCurrentTab === 'drive';
+    var td = document.getElementById('libTabDrive');
+    var tl = document.getElementById('libTabLocal');
+    td.classList.toggle('sel', drive);
+    tl.classList.toggle('sel', !drive);
+    td.setAttribute('aria-selected', String(drive));
+    tl.setAttribute('aria-selected', String(!drive));
+    document.getElementById('libDrivePanel').hidden = !drive;
+    document.getElementById('libLocalPanel').hidden = drive;
+  }
+  function refreshLibraryShelf(){
+    if(libCurrentTab === 'drive'){
+      syncLibDriveNote();
+      if(driveConnected()){
+        var st = document.getElementById('libDriveStatus');
+        if(st && !document.getElementById('libDriveGrid').firstChild) st.textContent = '読み込んでいます…';
+        driveRefreshLibrary();
+      }
+    } else {
+      renderLocalShelf();
+    }
+  }
+  document.getElementById('libraryCloseBtn').addEventListener('click', closeLibraryPage);
+  document.getElementById('libraryRefreshBtn').addEventListener('click', refreshLibraryShelf);
+  document.getElementById('libTabDrive').addEventListener('click', function(){
+    if(libCurrentTab === 'drive') return;
+    libCurrentTab = 'drive';
+    syncLibraryTabs();
+    refreshLibraryShelf();
+  });
+  document.getElementById('libTabLocal').addEventListener('click', function(){
+    if(libCurrentTab === 'local') return;
+    libCurrentTab = 'local';
+    syncLibraryTabs();
+    refreshLibraryShelf();
+  });
+  /* the two entrances: the menu's 「ライブラリ」 entry (the
+     drawer closes behind the page) and the start card's
+     「ライブラリを開く」 button (the start screen stays up
+     underneath, so closing the page without opening anything
+     lands right back on it; a file actually opened dismisses
+     the start screen through the ordinary load path) */
+  document.getElementById('menuLibraryBtn').addEventListener('click', function(){
+    setDrawer(false);
+    openLibraryPage('drive');
+  });
+  document.getElementById('startLibraryBtn').addEventListener('click', function(){
+    openLibraryPage('drive');
+  });
+  document.getElementById('libDriveConnectBtn').addEventListener('click', driveRequestConnect);
+
+  /* ----- shelf cards (shared shape) ----- */
+  function libKindLabel(name, mime){
+    name = name || '';
+    if(mime === 'application/pdf' || /\.pdf$/i.test(name)) return 'PDF';
+    if(/\.json$/i.test(name) || mime === 'application/json') return '作業ファイル';
+    if((mime && mime.indexOf('image/') === 0) || /\.(png|jpe?g|gif|webp|bmp|heic|heif)$/i.test(name)) return '画像';
+    return 'ファイル';
+  }
+  function libCoverPlaceholder(name){
+    var ph = document.createElement('span');
+    ph.className = 'lib-cover-ph';
+    var nm = document.createElement('span');
+    nm.className = 'ph-name';
+    nm.textContent = name || '（名前なし）';
+    ph.appendChild(nm);
+    return ph;
+  }
+  function libCoverEl(name, mime, thumbSrc, onOpen){
+    var cover = document.createElement('button');
+    cover.type = 'button';
+    cover.className = 'lib-cover';
+    cover.setAttribute('aria-label', (name || 'ファイル') + 'を開く');
+    var kind = document.createElement('span');
+    kind.className = 'lib-kind';
+    kind.textContent = libKindLabel(name, mime);
+    cover.appendChild(kind);
+    if(thumbSrc){
+      var img = document.createElement('img');
+      img.alt = '';
+      img.src = thumbSrc;
+      /* a thumbnail that cannot be shown (expired link, a
+         host that wants auth) falls back to the named
+         placeholder cover instead of a broken image */
+      img.addEventListener('error', function(){
+        if(img.parentNode === cover) cover.replaceChild(libCoverPlaceholder(name), img);
+      });
+      cover.appendChild(img);
+    } else {
+      cover.appendChild(libCoverPlaceholder(name));
+    }
+    cover.addEventListener('click', onOpen);
+    return cover;
+  }
+  /* one card: cover, name, meta line, and the 名前変更 / 削除
+     pair. The three shelves' actions differ, so the card is
+     assembled from callbacks; the meta element is handed
+     back for the caller to fill. */
+  function libCardEl(name, mime, thumbSrc, onOpen, onRename, onDelete){
+    var card = document.createElement('div');
+    card.className = 'lib-card';
+    card.appendChild(libCoverEl(name, mime, thumbSrc, onOpen));
+    var nm = document.createElement('button');
+    nm.type = 'button';
+    nm.className = 'lib-name';
+    nm.textContent = name || '（名前なし）';
+    nm.title = name || '';
+    nm.addEventListener('click', onOpen);
+    card.appendChild(nm);
+    var meta = document.createElement('div');
+    meta.className = 'lib-meta';
+    card.appendChild(meta);
+    var acts = document.createElement('div');
+    acts.className = 'lib-acts';
+    var ren = document.createElement('button');
+    ren.type = 'button';
+    ren.className = 'lib-act';
+    ren.textContent = '名前変更';
+    ren.addEventListener('click', function(){ onRename(card); });
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'lib-act danger';
+    del.textContent = '削除';
+    del.addEventListener('click', onDelete);
+    acts.appendChild(ren);
+    acts.appendChild(del);
+    card.appendChild(acts);
+    return { card: card, meta: meta };
+  }
+  /* rename in place on the card itself: the card's contents
+     give way to an input with 保存 / キャンセル, mirroring the
+     drive list's row rename; onSave runs the caller's own
+     update (Drive PATCH / IndexedDB put), which re-renders
+     its shelf either way */
+  function libCardRenameUI(card, currentName, onSave, onCancel){
+    while(card.firstChild) card.removeChild(card.firstChild);
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'lib-rename-input';
+    input.value = currentName;
+    input.setAttribute('aria-label', '新しい名前');
+    var row = document.createElement('div');
+    row.className = 'lib-rename-row';
+    var save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'lib-act';
+    save.textContent = '保存';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'lib-act';
+    cancel.textContent = 'キャンセル';
+    cancel.addEventListener('click', onCancel);
+    save.addEventListener('click', function(){
+      var name = input.value.replace(/^\s+|\s+$/g, '');
+      if(!name){ toast('名前を入力してください。'); return; }
+      save.disabled = true;
+      onSave(name);
+    });
+    row.appendChild(save);
+    row.appendChild(cancel);
+    card.appendChild(input);
+    card.appendChild(row);
+    input.focus();
+    try{ input.setSelectionRange(input.value.length, input.value.length); }catch(e){}
+  }
+
+  /* ----- Googleドライブ shelf ----- */
+  /* the unlinked side of the shelf: the 連携 prompt shows
+     while there is no live token (with the expiry note when
+     that is why), and the grid clears with it. Called from
+     syncDriveUI, so the shelf follows the connection state
+     even when it changes from the drawer's drive view. */
+  function syncLibDriveNote(){
+    var note = document.getElementById('libDriveNote');
+    if(!note) return;
+    var conn = driveConnected();
+    note.hidden = conn;
+    var sub = document.getElementById('libDriveNoteSub');
+    if(sub) sub.textContent = (!conn && driveExpired)
+      ? '連携の有効期限が切れています。もう一度連携してください。' : '';
+    if(!conn){
+      var grid = document.getElementById('libDriveGrid');
+      if(grid) while(grid.firstChild) grid.removeChild(grid.firstChild);
+      var st = document.getElementById('libDriveStatus');
+      if(st) st.textContent = '';
+      var emp = document.getElementById('libDriveEmpty');
+      if(emp) emp.hidden = true;
+    }
+  }
+  function renderDriveShelf(files){
+    if(!driveConnected()){ syncLibDriveNote(); return; }
+    var note = document.getElementById('libDriveNote');
+    if(note) note.hidden = true;
+    var grid = document.getElementById('libDriveGrid');
+    if(!grid) return;
+    while(grid.firstChild) grid.removeChild(grid.firstChild);
+    files.forEach(function(f){ grid.appendChild(driveShelfCardEl(f)); });
+    var emp = document.getElementById('libDriveEmpty');
+    if(emp) emp.hidden = files.length > 0;
+    var st = document.getElementById('libDriveStatus');
+    if(st) st.textContent = files.length ? '全' + files.length + '件' : '';
+  }
+  function driveShelfCardEl(f){
+    var thumb = null;
+    if(f.thumbnailLink){
+      /* Drive's default thumbnail is =s220; the cover shows
+         larger than that, so ask the same link for =s400 —
+         a link without the size suffix is used as it came */
+      thumb = f.thumbnailLink.replace(/=s\d+(-[a-z0-9]+)?$/i, '=s400');
+    }
+    var built = libCardEl(f.name, f.mimeType, thumb,
+      function(){ driveOpenFile(f); },
+      function(card){ libDriveStartRename(card, f); },
+      function(){ driveAskDelete(f); });
+    var bits = [];
+    if(f.size != null && f.size !== '') bits.push(fmtFileSize(Number(f.size)));
+    if(f.modifiedTime) bits.push(fmtDateTime(f.modifiedTime));
+    built.meta.textContent = bits.join(' ・ ');
+    return built.card;
+  }
+  function libDriveStartRename(card, f){
+    libCardRenameUI(card, f.name || '', function(newName){
+      driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(f.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify({ name: newName })
+      }).then(function(){
+        toast('名前を変更しました。');
+        driveRefreshLibrary();
+      }, function(){
+        toast('名前を変更できませんでした。');
+        driveRefreshLibrary();
+      });
+    }, function(){ driveRefreshLibrary(); });
+  }
+
+  /* ----- この端末 shelf (IndexedDB) ----- */
+  var LIB_DB_NAME = 'redsheet-library-v1';
+  var LIB_STORE_NAME = 'files';
+  var libDbPromise = null;
+  var localLibSuppress = false; // true while opening a file FROM this shelf
+  function libOpenDb(){
+    if(!window.indexedDB) return Promise.reject(new Error('noidb'));
+    if(libDbPromise) return libDbPromise;
+    libDbPromise = new Promise(function(resolve, reject){
+      var req = null;
+      try{ req = indexedDB.open(LIB_DB_NAME, 1); }
+      catch(e){ reject(e); return; }
+      req.onupgradeneeded = function(){
+        try{ req.result.createObjectStore(LIB_STORE_NAME, { keyPath: 'id' }); }catch(e){}
+      };
+      req.onsuccess = function(){ resolve(req.result); };
+      req.onerror = function(){ reject(req.error || new Error('idb')); };
+      req.onblocked = function(){ reject(new Error('blocked')); };
+    });
+    libDbPromise.then(null, function(){ libDbPromise = null; });
+    return libDbPromise;
+  }
+  function libIdbAll(){
+    return libOpenDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var rq = db.transaction(LIB_STORE_NAME, 'readonly').objectStore(LIB_STORE_NAME).getAll();
+        rq.onsuccess = function(){ resolve(rq.result || []); };
+        rq.onerror = function(){ reject(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  function libIdbPut(rec){
+    return libOpenDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var rq = db.transaction(LIB_STORE_NAME, 'readwrite').objectStore(LIB_STORE_NAME).put(rec);
+        rq.onsuccess = function(){ resolve(); };
+        rq.onerror = function(){ reject(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  function libIdbDelete(id){
+    return libOpenDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var rq = db.transaction(LIB_STORE_NAME, 'readwrite').objectStore(LIB_STORE_NAME).delete(id);
+        rq.onsuccess = function(){ resolve(); };
+        rq.onerror = function(){ reject(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  /* registration, fed by the same two open hooks as the drive
+     library: the file's bytes are copied under its name (a
+     same-named record is updated in place, never duplicated)
+     and its cover is rendered right away, best-effort. Files
+     opened FROM this shelf set the suppress flag first, like
+     the drive side's round trip. */
+  function localLibOnFilesOpened(files){
+    if(localLibSuppress){ localLibSuppress = false; return; }
+    if(!files || !files.length || !window.indexedDB) return;
+    var list = Array.prototype.slice.call(files).filter(function(f){ return f && f.name; });
+    if(!list.length) return;
+    var chain = Promise.resolve();
+    list.forEach(function(f){
+      chain = chain.then(function(){ return localLibRegister(f); });
+    });
+    chain.then(function(){
+      var page = document.getElementById('libraryPage');
+      if(page && !page.hidden && libCurrentTab === 'local') renderLocalShelf();
+    }, function(){});
+  }
+  function localLibRegister(file){
+    return libIdbAll().then(function(recs){
+      var found = null;
+      recs.forEach(function(r){ if(r.name === file.name) found = r; });
+      var rec = found || {
+        id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        name: file.name,
+        thumb: null
+      };
+      rec.mime = file.type || rec.mime || '';
+      rec.size = file.size;
+      rec.addedAt = Date.now();
+      /* stored as a plain Blob slice; the record's own mime
+         field is what the copy is reopened with */
+      rec.blob = file.slice(0, file.size);
+      return libIdbPut(rec).then(function(){
+        return localLibMakeThumb(rec.blob, rec.mime, rec.name).then(function(thumb){
+          if(thumb){ rec.thumb = thumb; return libIdbPut(rec); }
+        }, function(){});
+      });
+    }, function(){});
+  }
+  /* the local cover: an image downscaled to a 360px-wide
+     JPEG, a PDF's first page rasterised at the same width
+     through pdf.js (already loaded by the time a PDF has
+     been opened; if it cannot load — offline before any PDF
+     was opened — the cover simply stays a placeholder until
+     a later render retries). Anything else (作業ファイル)
+     has no cover to render and keeps the placeholder. */
+  function localLibMakeThumb(blob, mime, name){
+    if(!blob) return Promise.resolve(null);
+    var isPdf = mime === 'application/pdf' || /\.pdf$/i.test(name || '');
+    if(isPdf){
+      return ensurePdfJs().then(function(){
+        return blob.arrayBuffer();
+      }).then(function(buf){
+        return pdfjsLib.getDocument({ data: buf }).promise;
+      }).then(function(doc){
+        return doc.getPage(1).then(function(page){
+          var base = page.getViewport({ scale: 1 });
+          var vp = page.getViewport({ scale: 360 / (base.width || 360) });
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(vp.width));
+          canvas.height = Math.max(1, Math.round(vp.height));
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function(){
+            try{ doc.destroy(); }catch(e){}
+            return new Promise(function(res){
+              if(canvas.toBlob) canvas.toBlob(function(b){ res(b || null); }, 'image/jpeg', 0.85);
+              else res(null);
+            });
+          });
+        });
+      }).catch(function(){ return null; });
+    }
+    if(mime && mime.indexOf('image/') === 0){
+      return new Promise(function(resolve){
+        var url = URL.createObjectURL(blob);
+        var img = new Image();
+        img.onload = function(){
+          try{
+            var w = img.naturalWidth || 0, h = img.naturalHeight || 0;
+            if(!w || !h){ URL.revokeObjectURL(url); resolve(null); return; }
+            var scale = Math.min(1, 360 / w);
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(w * scale));
+            canvas.height = Math.max(1, Math.round(h * scale));
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            URL.revokeObjectURL(url);
+            if(canvas.toBlob) canvas.toBlob(function(b){ resolve(b || null); }, 'image/jpeg', 0.85);
+            else resolve(null);
+          }catch(e){ URL.revokeObjectURL(url); resolve(null); }
+        };
+        img.onerror = function(){ URL.revokeObjectURL(url); resolve(null); };
+        img.src = url;
+      });
+    }
+    return Promise.resolve(null);
+  }
+  function renderLocalShelf(){
+    var grid = document.getElementById('libLocalGrid');
+    var status = document.getElementById('libLocalStatus');
+    var empty = document.getElementById('libLocalEmpty');
+    if(!grid) return;
+    libLocalThumbUrls.forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(e){} });
+    libLocalThumbUrls = [];
+    if(!window.indexedDB){
+      if(status) status.textContent = 'このブラウザでは、端末内ライブラリを使えません。';
+      if(empty) empty.hidden = true;
+      return;
+    }
+    libIdbAll().then(function(recs){
+      recs.sort(function(a, b){ return (b.addedAt || 0) - (a.addedAt || 0); });
+      while(grid.firstChild) grid.removeChild(grid.firstChild);
+      recs.forEach(function(rec){ grid.appendChild(localShelfCardEl(rec)); });
+      if(empty) empty.hidden = recs.length > 0;
+      if(status) status.textContent = recs.length ? '全' + recs.length + '件' : '';
+      /* covers that are still missing (a registration whose
+         thumbnail failed, an older record) are retried in
+         the background; a success stores the cover and
+         repaints the shelf once */
+      recs.forEach(function(rec){
+        if(rec.thumb) return;
+        localLibMakeThumb(rec.blob, rec.mime, rec.name).then(function(thumb){
+          if(!thumb) return;
+          rec.thumb = thumb;
+          libIdbPut(rec).then(function(){
+            var page = document.getElementById('libraryPage');
+            if(page && !page.hidden && libCurrentTab === 'local') renderLocalShelf();
+          }, function(){});
+        }, function(){});
+      });
+    }, function(){
+      if(status) status.textContent = '一覧を取得できませんでした。';
+    });
+  }
+  function localShelfCardEl(rec){
+    var thumbSrc = null;
+    if(rec.thumb){
+      thumbSrc = URL.createObjectURL(rec.thumb);
+      libLocalThumbUrls.push(thumbSrc);
+    }
+    var built = libCardEl(rec.name, rec.mime, thumbSrc,
+      function(){ localLibOpenFile(rec); },
+      function(card){
+        libCardRenameUI(card, rec.name || '', function(newName){
+          rec.name = newName;
+          libIdbPut(rec).then(function(){
+            toast('名前を変更しました。');
+            renderLocalShelf();
+          }, function(){
+            toast('名前を変更できませんでした。');
+            renderLocalShelf();
+          });
+        }, function(){ renderLocalShelf(); });
+      },
+      function(){
+        askYesNo('「' + (rec.name || '') + '」をこの端末から削除しますか？', function(){
+          libIdbDelete(rec.id).then(function(){
+            toast('削除しました。');
+            renderLocalShelf();
+          }, function(){ toast('削除できませんでした。'); });
+        }, { yesText: '削除', noText: 'キャンセル' });
+      });
+    var bits = [];
+    if(rec.size != null) bits.push(fmtFileSize(Number(rec.size)));
+    if(rec.addedAt) bits.push(fmtDateTime(new Date(rec.addedAt).toISOString()));
+    built.meta.textContent = bits.join(' ・ ');
+    return built.card;
+  }
+  /* opening a device copy routes it through the very same
+     loaders a local pick uses, with both libraries' round
+     trips suppressed (its bytes are already in both) */
+  function localLibOpenFile(rec){
+    var file = new File([rec.blob], rec.name || 'library-file', {
+      type: rec.mime || (rec.blob && rec.blob.type) || ''
+    });
+    localLibSuppress = true;
+    driveSuppressUpload = true;
+    setTimeout(function(){ localLibSuppress = false; driveSuppressUpload = false; }, 5 * 60 * 1000);
+    closeLibraryPage();
+    setDrawer(false);
+    if(/\.json$/i.test(file.name)) loadSessionFile(file);
+    else handleFiles([file], 'replace');
+  }
+  syncLibDriveNote();
 
   /* ---------- per-slider reset buttons ----------
      Every slider in 設定 carries a small round button beside
