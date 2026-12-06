@@ -939,12 +939,14 @@
   }
   .menu-brand-close:active{color:var(--ink-2)}
   body.lefty .menu-brand-close{right:auto;left:2px}
-  /* theme (moon) button: sits in the drawer head's right-hand
-     row, icon only with no circle background, with the 情報
-     (i) shortcut to its RIGHT (see .info-btn below) — the moon
-     on the left of the pair, info at the row's right edge. It
-     only ever switches between light
-     and dark (see the theme section in the script); the icon
+  /* theme (moon) button: one sits in the drawer head's
+     right-hand row, icon only with no circle background, with
+     the 情報 (i) shortcut to its RIGHT (see .info-btn below)
+     — the moon on the left of the pair, info at the row's
+     right edge — and a second one at the library header's
+     right edge; both share this class and the same toggle
+     (see the theme section in the script). It
+     only ever switches between light and dark; the icon
      follows the CURRENT appearance — a moon while light (tap
      for dark), a sun while dark (tap for light) — swapped
      purely by CSS on the data-theme attribute */
@@ -1199,7 +1201,16 @@
     padding:calc(10px + env(safe-area-inset-top)) 14px 10px;
     border-bottom:1px solid var(--line);
   }
-  .library-title{font-size:17px;font-weight:800;margin:0;flex:1}
+  /* the header's left side carries the same brand as the
+     menu (see .menu-brand above): the red sheet mark and
+     the 「デジ暗記」 name, reusing the menu's own mark /
+     name classes so the two headers match exactly. It is
+     an h2 like the plain 「ライブラリ」 title it replaces,
+     and flex:1 like that title, so the buttons on the
+     right stay at the header's right edge. */
+  .library-brand{
+    display:flex;align-items:center;gap:10px;margin:0;flex:1;min-width:0;
+  }
   .library-refresh{
     flex:none;min-height:2.2rem;padding:5px 13px;border-radius:9px;
     border:1px solid var(--line);background:var(--panel);color:var(--ink);
@@ -2113,6 +2124,10 @@
      the grid; while linked it carries the connection status
      and 連携解除 — the drawer's old Googleドライブ view is
      gone, and this shelf is where Drive lives now.
+     The header carries the menu's brand (red sheet mark +
+     「デジ暗記」 name) on its left and a moon theme button
+     on its right — the same light / dark toggle as the
+     drawer's own moon button, kept in sync by applyTheme.
      The page leaves the screen once a document actually
      loads, once a saved file has been restored, or when
      「サンプルで試す」 is tapped (see hideStartScreen); while
@@ -2124,8 +2139,15 @@
      Escape) simply close it back onto the work. -->
 <div class="library-page" id="libraryPage" role="dialog" aria-modal="true" aria-label="ライブラリ">
   <div class="library-head">
-    <h2 class="library-title">ライブラリ</h2>
+    <h2 class="library-brand" aria-label="デジ暗記">
+      <span class="menu-brand-mark" aria-hidden="true"></span>
+      <span class="menu-brand-name"><span class="brand-accent">デジ</span>暗記</span>
+    </h2>
     <button class="library-refresh" type="button" id="libraryRefreshBtn" hidden>更新</button>
+    <button class="theme-btn" type="button" id="libThemeBtn" aria-pressed="false" aria-label="ダークモードに切り替える">
+      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+    </button>
     <button class="library-close" type="button" id="libraryCloseBtn" aria-label="ライブラリを閉じる" hidden>✕</button>
   </div>
   <div class="library-tabs" role="tablist" aria-label="ライブラリの棚">
@@ -4323,11 +4345,12 @@
      Only UI chrome colours change — --mark / --mark-fill and the
      sheet / green marker colours are not theme-dependent, so
      印 and markers keep their exact colours in both themes.
-     The moon button in the drawer head toggles between light
-     and dark ONLY (it never selects 'system'): pressing it
+     The moon buttons — one in the drawer head, one at the
+     library header's right edge — toggle between light
+     and dark ONLY (they never select 'system'): pressing one
      while the system appearance is dark pins 'light', and vice
      versa. The three-way picker lives at the top of the その他
-     settings card; both controls stay in sync through
+     settings card; all the controls stay in sync through
      applyTheme. While the mode is 'system', a device-level
      switch (e.g. the phone's own dark mode schedule) re-applies
      live via the media-query listener. Every actual flip of the
@@ -4342,6 +4365,7 @@
     return (themeMq && themeMq.matches) ? 'dark' : 'light';
   }
   var themeBtn = document.getElementById('themeBtn');
+  var libThemeBtn = document.getElementById('libThemeBtn');
   var themeAnimTimer = null;
   function applyTheme(){
     var eff = effectiveTheme();
@@ -4361,8 +4385,13 @@
       themeAnimTimer = setTimeout(function(){ root.classList.remove('theme-anim'); }, 360);
     }
     root.setAttribute('data-theme', eff);
-    themeBtn.setAttribute('aria-pressed', String(eff === 'dark'));
-    themeBtn.setAttribute('aria-label', eff === 'dark' ? 'ライトモードに切り替える' : 'ダークモードに切り替える');
+    /* both moon buttons (drawer head and library header)
+       mirror the same state, whichever one was pressed */
+    [themeBtn, libThemeBtn].forEach(function(b){
+      if(!b) return;
+      b.setAttribute('aria-pressed', String(eff === 'dark'));
+      b.setAttribute('aria-label', eff === 'dark' ? 'ライトモードに切り替える' : 'ダークモードに切り替える');
+    });
     document.querySelectorAll('[data-theme-opt]').forEach(function(b){
       var on = b.getAttribute('data-theme-opt') === themeMode;
       b.classList.toggle('sel', on);
@@ -4376,9 +4405,11 @@
        その他 group — see the browser-preferences section) */
     saveBrowserPrefs();
   }
-  themeBtn.addEventListener('click', function(){
+  function toggleTheme(){
     setThemeMode(effectiveTheme() === 'dark' ? 'light' : 'dark');
-  });
+  }
+  themeBtn.addEventListener('click', toggleTheme);
+  libThemeBtn.addEventListener('click', toggleTheme);
   document.querySelectorAll('[data-theme-opt]').forEach(function(b){
     b.addEventListener('click', function(){ setThemeMode(b.getAttribute('data-theme-opt')); });
   });
@@ -13098,8 +13129,8 @@
     return true;
   }
   /* the one 連携 flow, shared by the drive view's button and
-     the library page's unlinked prompt (driveRequestConnect is
-     called from the library section below) */
+     the library page's unlinked-state notice — driveRequestConnect
+     is called from the library section below */
   function driveRequestConnect(){
     driveWaitForGis(20).then(function(ok){
       if(!ok || !driveEnsureTokenClient()){
@@ -13111,8 +13142,18 @@
     });
   }
   /* the one 連携解除 flow, shared by the drive shelf's bar
-     and the 「開く」 tab's connect box */
+     and the 「開く」 tab's connect box. The tap alone never
+     disconnects: the shared confirmation dialog asks first,
+     spelling out what does and does not happen — the files
+     already on Drive are NOT deleted, only the autosave
+     and sync to Drive stop, and this device's own data is
+     untouched — and the disconnect itself (doDriveDisconnect)
+     runs only on 「連携を解除する」 */
   function driveDisconnect(){
+    askYesNo('Googleドライブとの連携を解除しますか？解除しても、ドライブに保存したファイルが消えることはありません。ただし、ドライブへの自動保存と同期は止まります。この端末内のデータには影響しません。',
+      doDriveDisconnect, { yesText: '連携を解除する', noText: 'キャンセル' });
+  }
+  function doDriveDisconnect(){
     var tok = driveToken;
     driveToken = null;
     driveTokenExpiresAt = 0;
@@ -13997,6 +14038,70 @@
     });
     return taken;
   }
+  /* rename an item's saved-cover sidecar on Drive, from the
+     name derived from the item's OLD name to the one derived
+     from its NEW name — shared by both rename flows below
+     (the cached optimistic one and the no-cache fallback).
+     A sidecar already in the cache is renamed by its id;
+     one that is not (the cache may not hold it even when
+     Drive does) is looked up in the folder by its old name
+     first. A failure is NEVER swallowed: the rename is
+     retried once against a fresh lookup by the old name
+     (which also covers a stale cached id, and a first
+     attempt that actually landed despite its error
+     response — the lookup then finds the new name instead
+     and the rename counts as done), and a failure of the
+     retry rejects, so the caller can reconcile the shelf
+     with Drive (rollback / refetch) instead of leaving a
+     stale old-named thumbnail behind while claiming
+     success. Resolves to the renamed sidecar (or the one
+     found under the new name), or null when there is no
+     sidecar to rename — no file carries the old name, and
+     none blocks the new name either. */
+  function driveRenameThumbSidecar(oldItemName, newItemName, knownSidecar){
+    var oldThumbName = driveThumbNameFor(oldItemName);
+    var newThumbName = driveThumbNameFor(newItemName);
+    if(!oldThumbName || !newThumbName || oldThumbName === newThumbName) return Promise.resolve(null);
+    function patchThumb(id){
+      return driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify({ name: newThumbName })
+      });
+    }
+    function renameByLookup(){
+      return driveFindInFolder(oldThumbName).then(function(found){
+        if(found) return patchThumb(found.id);
+        /* nothing carries the old name: either there never
+           was a sidecar, or the rename already landed — if
+           a file already carries the new name, that is the
+           renamed sidecar and the job is done */
+        return driveFindInFolder(newThumbName);
+      });
+    }
+    var first = (knownSidecar && knownSidecar.id)
+      ? patchThumb(knownSidecar.id)
+      : renameByLookup();
+    return first.then(function(done){ return done || knownSidecar || null; }, function(){
+      return renameByLookup();
+    });
+  }
+  /* move the cache's sidecar entry to its new name during
+     an optimistic rename: the entry object itself takes
+     the new name, the name-keyed driveThumbFiles map is
+     re-keyed to match, and the entry is made sure to sit
+     in the cached listing itself — renderDriveLibrary
+     rebuilds driveThumbFiles from that listing, so an
+     entry that lived only in the map would be dropped by
+     the very render that shows the new name, cover and
+     all */
+  function driveCacheRenameThumb(oldThumbName, newThumbName, sidecar){
+    if(!sidecar || !oldThumbName || !newThumbName || oldThumbName === newThumbName) return;
+    sidecar.name = newThumbName;
+    if(driveThumbFiles[oldThumbName] === sidecar) delete driveThumbFiles[oldThumbName];
+    driveThumbFiles[newThumbName] = sidecar;
+    if(driveLibCache && driveLibCache.indexOf(sidecar) === -1) driveLibCache.push(sidecar);
+  }
   function libDriveStartRename(f){
     openRenameDialog(f.name || '', function(base, joined){
       return libNameCharError(base)
@@ -14006,11 +14111,24 @@
       if(!driveLibCache){
         /* no cached listing to update optimistically (the
            shelf was rendered without one): fall back to the
-           plain PATCH-then-refetch flow */
+           plain PATCH-then-refetch flow. The cover sidecar
+           still follows the item to its new name through
+           the shared helper (looked up in the folder by
+           the thumbnail name derived from the old name,
+           renamed to the one derived from the new name,
+           retried once on failure) — and a sidecar failure
+           is not swallowed here either: it lands in the
+           same failure branch as the item's own PATCH, so
+           the refetch reconciles the shelf with whatever
+           actually landed on Drive and no stale old-named
+           thumbnail is left behind behind a success toast */
+        var fbOldName = f.name;
         driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(f.id), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json; charset=UTF-8' },
           body: JSON.stringify({ name: newName })
+        }).then(function(){
+          return driveRenameThumbSidecar(fbOldName, newName, null);
         }).then(function(){
           toast('名前を変更しました。');
           driveRefreshLibrary();
@@ -14021,39 +14139,55 @@
         return;
       }
       /* optimistic: the cached listing (and the saved
-         cover's sidecar entry in it) take the new name and
-         the shelf re-renders from the cache at once — no
-         refetch, no waiting on the network. The two PATCHes
-         then run in the background, the item first and its
-         cover sidecar after it (the cover follows the item
-         to its new name, as before); a failure puts the old
-         names back on screen and says so */
+         cover's sidecar entry in it — its object name, its
+         key in driveThumbFiles and its place in the cached
+         listing, see driveCacheRenameThumb) take the new
+         name and the shelf re-renders from the cache at
+         once — no refetch, no waiting on the network. The
+         PATCHes then run in the background, the item first
+         and its cover sidecar after it: the sidecar is
+         renamed on Drive from the thumbnail name derived
+         from the item's old name to the one derived from
+         its new name, by its cached id when the cache held
+         it and by a folder lookup under the old thumbnail
+         name when it did not (the cache missing it never
+         means Drive does). A failure of EITHER patch —
+         the sidecar's included, after the helper's retry —
+         is not swallowed: the old names go back on screen,
+         the failure is said out loud, and a refetch then
+         reconciles the cache with Drive's actual state,
+         so no old-named thumbnail stays behind unnoticed */
       var oldName = f.name;
-      var sidecar = driveThumbFiles[driveThumbNameFor(oldName) || ''] || null;
-      var oldSidecarName = sidecar ? sidecar.name : null;
-      var newSidecarName = driveThumbNameFor(newName);
+      var oldThumbName = driveThumbNameFor(oldName);
+      var newThumbName = driveThumbNameFor(newName);
+      var sidecar = (oldThumbName && driveThumbFiles[oldThumbName]) || null;
+      if(!sidecar && driveLibCache && oldThumbName){
+        for(var ci = 0; ci < driveLibCache.length; ci++){
+          if(driveLibCache[ci].name === oldThumbName){ sidecar = driveLibCache[ci]; break; }
+        }
+      }
       f.name = newName;
-      if(sidecar && newSidecarName && newSidecarName !== oldSidecarName) sidecar.name = newSidecarName;
+      driveCacheRenameThumb(oldThumbName, newThumbName, sidecar);
       renderDriveLibrary(driveLibCache);
       driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(f.id), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
         body: JSON.stringify({ name: newName })
       }).then(function(){
-        if(sidecar && newSidecarName && newSidecarName !== oldSidecarName){
-          return driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(sidecar.id), {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-            body: JSON.stringify({ name: newSidecarName })
-          }).then(function(){}, function(){});
-        }
+        return driveRenameThumbSidecar(oldName, newName, sidecar);
       }).then(function(){
         toast('名前を変更しました。');
+        /* a sidecar the cache never held cannot be
+           renamed in the cache: refetch once so the
+           shelf's cover entries match the sidecar that
+           was just renamed on Drive */
+        if(!sidecar && oldThumbName && newThumbName && oldThumbName !== newThumbName) driveRefreshLibrary();
       }, function(){
         f.name = oldName;
-        if(sidecar && oldSidecarName) sidecar.name = oldSidecarName;
+        driveCacheRenameThumb(newThumbName, oldThumbName, sidecar);
         renderDriveLibrary(driveLibCache);
         toast('名前を変更できませんでした。');
+        driveRefreshLibrary();
       });
     });
   }
