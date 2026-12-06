@@ -1785,7 +1785,7 @@
      the same loading path as choosing them from the menu;
      the page-range picker below it mirrors the drawer's own
      picker (the script keeps the two in step). Directly
-     below the 「PDF・画像を開く」 button, 「作業を再開する」 is a label for the
+     below the 「PDF・画像を開く」 button, 「ファイルから作業を再開する」 is a label for the
      session view's #sessionFileInput, so picking a saved
      file here runs through the same loadSessionFile path as
      choosing it from the menu. The card
@@ -1807,7 +1807,7 @@
     <p class="start-autosave-note" id="startAutosaveNote" hidden></p>
     <label class="btn file-label start-resume-btn" for="sessionFileInput" role="button" tabindex="0">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
-      作業を再開する
+      ファイルから作業を再開する
     </label>
     <div class="pdf-range" id="startPdfRangeBox">
       <div class="pdf-range-head">
@@ -1874,7 +1874,7 @@
     </button>
   </nav>
 
-  <p class="version-label" id="menuVersion">indev 2.0</p>
+  <p class="version-label" id="menuVersion">indev 2.1</p>
 
   <div class="drawer-view" id="view-file" hidden>
   <section class="card" aria-label="ファイル">
@@ -1961,18 +1961,7 @@
   <div class="drawer-view" id="view-session" hidden>
   <section class="card" aria-label="作業の保存と再開">
     <h3>作業の保存と再開</h3>
-    <p class="hint">今開いているPDF・画像そのものと、赤シート・緑マーカー・印・ペンの位置、設定を、1つのファイルにまとめて保存できます。保存したファイルを開くと、保存したときの続きから再開できます。テーマと「その他」の設定はファイルには含まれず、このブラウザに保存されます。</p>
-    <div class="switchrow" style="margin-top:6px">
-      <span>自動保存</span>
-      <span class="spacer"></span>
-      <button class="tgl" type="button" id="autosaveToggle" role="switch" aria-checked="true" aria-label="自動保存"></button>
-    </div>
-    <p class="hint" style="margin:6px 0 0">オンにすると、操作が落ち着いたタイミングで、今の作業がこのブラウザの中に自動で保存されます（保存先は1つだけで、新しい内容で上書きされます）。ファイルへの保存とは別に残りますので、次に開いたときに続きから再開できます。</p>
-    <p class="docmeta" id="autosaveInfo"></p>
-    <div class="export-btns">
-      <button class="btn" type="button" id="autosaveResumeBtn">自動保存した作業を再開する</button>
-      <button class="btn danger" type="button" id="autosaveDeleteBtn">自動保存データを消す</button>
-    </div>
+    <p class="hint">開いている文書と、シート・印・マーカー・ペンの位置や設定を、1つのファイルに保存できます。「保存したファイルを開く」で続きから再開でき、別の端末でも開けます。テーマなど一部の設定はファイルに含まれず、このブラウザに保存されます。</p>
     <div class="export-btns">
       <button class="btn primary" type="button" id="saveSessionBtn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0 4-4m-4 4-4-4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
@@ -1985,7 +1974,18 @@
       <input type="file" id="sessionFileInput" accept=".json,application/json" />
     </div>
     <p class="docmeta" id="sessionInfo"></p>
-    <p class="hint" style="margin:8px 0 0">PDFや画像を含むため、保存ファイルは元のファイルより少し大きくなります。保存したファイルを開くと、今の作業は置き換わります。</p>
+    <p class="hint" style="margin:8px 0 0">保存ファイルは元のファイルより少し大きくなります。開くと、今の作業は置き換わります。</p>
+    <div class="switchrow" style="margin-top:14px">
+      <span>自動保存</span>
+      <span class="spacer"></span>
+      <button class="tgl" type="button" id="autosaveToggle" role="switch" aria-checked="true" aria-label="自動保存"></button>
+    </div>
+    <p class="hint" style="margin:6px 0 0">オンにすると、今の作業がこのブラウザに自動で保存されます（保存は1つだけで、上書きされます）。中身はファイル保存と同じで、次に開いたときに再開できます。別の端末では使えないので、端末を変えるときはファイルに保存してください。</p>
+    <p class="docmeta" id="autosaveInfo"></p>
+    <div class="export-btns">
+      <button class="btn" type="button" id="autosaveResumeBtn">自動保存した作業を再開する</button>
+      <button class="btn danger" type="button" id="autosaveDeleteBtn">自動保存データを消す</button>
+    </div>
   </section>
   </div>
 
@@ -2147,7 +2147,7 @@
         <button type="button" data-startup-opt="confirm" aria-pressed="true">確認してから開く</button>
         <button type="button" data-startup-opt="auto" aria-pressed="false">自動で開く</button>
       </div>
-      <p class="hint" style="margin:4px 0 0">「確認してから開く」では、起動時の画面で「前回の作業を再開する」を押したときだけ自動保存した作業が開きます。「自動で開く」では、起動直後にそのまま再開します。</p>
+      <p class="hint" style="margin:4px 0 0">自動保存した作業があるときの、起動時の開き方です。「確認してから開く」は起動画面のボタンから、「自動で開く」は起動直後にそのまま再開します。</p>
     </div>
     <div class="rowbtns">
       <button class="btn" type="button" id="resetSettingsBtn">すべての設定をデフォルトに戻す</button>
@@ -2156,7 +2156,8 @@
 
   <section class="card" aria-label="設定プリセット">
     <h4 class="set-group">設定プリセット</h4>
-    <p class="hint" style="margin:6px 0 0">今の作業系の設定（シート・印・マーカー・ペン・表示などと、テーマの選び方）を、このブラウザにプリセットとして保存できます。まっさらな状態で開いたときは、プリセットの値が初期値として適用されます。作業を再開したときは、プリセットではなく作業側の設定が読み込まれます。各スライダーのリセットボタンは、プリセットではなく最初の初期値に戻ります。</p>
+    <p class="hint" style="margin:6px 0 0">今の設定を、このブラウザに初期値として保存できます。まっさらな状態で開いたときはプリセットの値で始まりますが、作業を再開したときは作業の設定が優先されます。保存されるのは設定だけで、文書は含まれません。</p>
+    <p class="hint" style="margin:6px 0 0">テーマは選んだ設定そのものが保存されるので、「システムの設定」のまま保存してもダークに固定されません。</p>
     <p class="docmeta" id="presetInfo"></p>
     <div class="rowbtns">
       <button class="btn" type="button" id="presetSaveBtn">現在の設定をプリセットとして保存</button>
@@ -2170,36 +2171,81 @@
   <section class="card" aria-label="使い方">
     <h3>使い方</h3>
     <div class="help-group">
+      <h4 class="help-title">基本の手順</h4>
+      <ol>
+        <li>「PDF・画像を開く」から、教科書やプリントのPDF・写真を選びます。初めてのときは「サンプルで試す」でも試せます。</li>
+        <li>赤シートをドラッグして、隠したい答えの上に重ねます。シートの端のつまみで大きさを変えられます。</li>
+        <li>左下の目のボタンを押している間だけシートが外れるので、答え合わせをしながら覚えます。</li>
+        <li>ページが複数あるときは、右下の ‹ › ボタンでめくります。</li>
+        <li>作業は自動で保存されるので、閉じても次回「前回の作業を再開する」から続けられます。</li>
+      </ol>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">写真で使いたいとき</h4>
+      <p class="help-desc">プリントを撮った写真も、そのまま画像として開けます。影や光のムラで隠れにくいときは、「ファイル」の「紙の補正」で紙を均一な白さに整えると隠れやすくなります。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">赤・オレンジ以外の字が隠れないとき</h4>
+      <p class="help-desc">緑マーカー（左上の一番上のボタン）で字をなぞってから赤シートを重ねると、その部分の字が隠れます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">ピンク色など、隠れない色の字があるとき</h4>
+      <p class="help-desc">スポイト（左上）でその色の字をタップすると、近い色が赤に変わって、赤シートで隠れるようになります。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">写真の手書き文字が隠しきれないとき</h4>
+      <p class="help-desc">スポイトの「緑マーカーにする」を使うと、その色の字がある部分に緑マーカーを自動でつけられます。色変換では隠しきれないときに便利です。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">覚えたところに目印をつけたいとき</h4>
+      <p class="help-desc">ダブルタップで丸い印がつきます。印の上をもう一度ダブルタップすると消えます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">メモや丸つけを書き込みたいとき</h4>
+      <p class="help-desc">ペン（左上）を使うと、ページの上に自由に線を書けます。書いた線はページごとに残ります。ペンのボタンを長押しすると、色と太さを変えられます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">間違えたとき</h4>
+      <p class="help-desc">印やマーカー、ペンの線は消しゴム（左上）で消せます。緑マーカーとスポイトの選択範囲は、それぞれのモードのままダブルタップでも消せます。操作自体を取り消したいときは、「元に戻す」（左上の矢印ボタン）です。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">集中して覚えたいとき</h4>
+      <p class="help-desc">右上の「i」ボタンで情報削減モードにすると、ボタン類が隠れて紙だけに集中できます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">長いPDFの一部だけ開きたいとき</h4>
+      <p class="help-desc">開く前に、「ファイル」の「読み込むページ」で開始ページと終了ページを指定すると、その範囲だけが読み込まれます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">別の端末でも続きをしたいとき</h4>
+      <p class="help-desc">「作業の保存と再開」からファイルに保存すると、別の端末で開いて続きから再開できます。自動保存はこの端末の中だけの機能です。</p>
+    </div>
+  </section>
+  <section class="card" aria-label="機能説明">
+    <h3>機能説明</h3>
+    <div class="help-group">
       <h4 class="help-title">ファイルを開く・追加する</h4>
-      <p class="help-desc">教科書・プリントの写真、またはPDFを開きます。複数の画像をまとめて選ぶと、1枚ずつページになります。別のファイルは「ページを追加」から後ろに足せます。PDFについては、「ファイル」の「読み込むページ」で範囲を指定できます。「すべてのページ」がオン（初期設定）のときは全ページが読み込まれ、オフにして開始ページと終了ページを指定すると、その範囲だけが読み込まれます（例：3〜7を指定して5ページのPDFを開くと、3〜5ページだけが読み込まれます）。</p>
-    </div>
-    <div class="help-group">
-      <h4 class="help-title">作業の保存と再開</h4>
-      <p class="help-desc">メニューの「作業の保存と再開」（「書き出し」の下）で「作業をファイルに保存」を押すと、今開いているPDF・画像そのものと、赤シート・緑マーカー・印・ペンの位置、開いていたページや設定を、1つのファイルにまとめて保存できます。設定の「テーマ」と「その他」の項目、印の色、PDFの読み込みページ範囲、書き出しの対象、起動時の挙動と自動保存のオン・オフはファイルには保存されず、このブラウザに保存されるため、別の端末でファイルを開いてもそれらはその端末の設定のままになります。保存が終わると保存用の画面が表示されますので、「保存・共有する」から端末に保存してください。続きから始めたいときは「保存したファイルを開く」からそのファイルを選ぶと、保存したときの状態に戻ります。保存したファイルを開くと今の作業は置き換わりますので、今の作業を残したいときは先に保存してください。また、「自動保存」をオンにしておくと、作業内容がこのブラウザの中に自動で保存され、次に開いたときに起動時の画面やこの画面から続きを再開できます。設定の「設定プリセット」では、今の設定をまっさらな状態で開いたときの初期値として保存できます。</p>
-    </div>
-    <div class="help-group">
-      <h4 class="help-title">書き出し（PDF・画像）</h4>
-      <p class="help-desc">メニューの「書き出し」から、今ある全ページを1つのPDFにまとめて書き出せます。「焼き込む要素」で、印や緑マーカー、ペンの線を書き出すかどうかを選べます（「なし」はページだけになります）。「このページを画像で保存」を押すと、表示中のページだけを画像（PNG）として保存できます。どちらも赤シート自体は写りません。書き出しが終わると保存用の画面が表示されますので、「保存・共有する」から保存してください（画像は、プレビューを長押しして保存することもできます）。</p>
+      <p class="help-desc">「ファイル」からPDFや画像を開きます。画像を複数選ぶと、1枚ずつページになります。開いたあとに別のファイルを足すときは「ページを追加」です。PDFは「読み込むページ」で範囲を指定でき、「すべてのページ」がオンのときは全ページ、オフにすると指定した範囲だけが読み込まれます。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">ページ切り替え（‹ › ボタン）</h4>
-      <p class="help-desc">右下の ‹ › ボタン、その上での左右フリック、キーボードの ← → キーでページをめくれます。‹ › ボタンは、設定の「縦書き用の表示」がオフのときは右で1ページ進み・左で戻り、オンのときは左で進み・右で戻ります。ボタン上でのフリックも同じ考え方で、オフのときは左フリックで進み・右フリックで戻り、オンのときは右フリックで進み・左フリックで戻ります（キーボードの向きは変わりません）。設定の「ページ移動ボタンを左下に置く」をオンにすると、ボタンは左下に移り、目のボタンはその上に移動します。</p>
+      <p class="help-desc">右下の ‹ › ボタン、ボタン上での左右フリック、キーボードの ← → キーでページをめくれます。設定の「縦書き用の表示」がオンのときは、ボタンとフリックの進む向きが左右逆になります（キーボードは変わりません）。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">横並び・縦並び表示</h4>
-      <p class="help-desc">「設定」の「表示モード」を「横並び」にすると、ページ切り替えではなく、紙を横に並べたようにすべてのページがつながって表示されます。「縦並び」はその縦版で、ページが上下につながって表示されます。設定の「縦書き用の表示」をオンにすると、横並びではページが右から左へ流れる並びになります。1本指ドラッグで動かし、ピンチで拡大・縮小できます。指を弾くようにスワイプすると、その勢いでしばらく流れ続けてから止まります（強く弾くほど速く・遠くまで進みます。流れ始めたあとに画面に触ると、その場所で止まります）。全体が画面に収まる小さいズームでは、横並びは上下の中心が、縦並びは左右の中心が真ん中に固定されるので、スクロール中に横（縦）ブレしません。右下の ‹ › ボタンを押すと、そのページが真ん中に来るように移動します。右下のページ表示は、ドラッグで移動した時も、今見ているページに合わせて切り替わります。ページ同士の間隔は「設定」の「ページの間隔（横並び・縦並び）」スライダーで調整できます。印・緑マーカー・ペン・赤シートは、横並び・縦並び表示でもページごとにそのまま使えます。赤シートは、初期状態では1ページ目にだけ表示され、2ページ目以降には出ません（シートを動かしたり大きさを変えたりしたページや、自分でシートを追加したページでは、そのシートがそのまま表示されます）。</p>
-    </div>
-    <div class="help-group">
-      <h4 class="help-title">シート（赤シート）</h4>
-      <p class="help-desc">隠したい場所に赤シートをドラッグして、大きさを合わせます（シートは画像の外にも引き出せます）。大きさや濃さは「設定」で変更できます。「シートを追加」すると、新しいシートは今見えている画面の真ん中に追加されます。赤シートを重ねると、赤・オレンジ色の字が見えなくなります。隠れにくい字は、濃さを上げると隠れやすくなります。</p>
-    </div>
-    <div class="help-group">
-      <h4 class="help-title">長押しメニュー（シートの追加・削除・固定・濃さ）</h4>
-      <p class="help-desc">シート以外の場所を0.3秒ほど長押しすると、押した場所を中心に丸いメニューが開きます。そのまま指をボタンまでスワイプして離すと、その場で選べます（選べるボタンは指が近づくと大きくなります）。指を離してもメニューは開いたままになるので、ボタンをタップして選ぶこともできます。「追加」を選ぶと、長押しした場所に新しいシートが追加されます。「削除」は選択中のシートを消します。「濃さ」を選ぶと、そのボタンの下にスライダーが出て、シートの濃さをその場で調整できます（設定の「シートの濃さ」と同じもので、すべてのシートに反映されます）。値の横のリセットボタンを押すと、初期値（100%）に戻ります。スライダーが出ている間は円と他のボタンが隠れ、「完了」を押すか、メニューの外側をタップするとボタンが元に戻ります。「固定」を選ぶと、選択中のシートが今ある画面上の位置と大きさのまま固定されます。固定したシートは、横並び・縦並びでページをスワイプして移動したり、拡大・縮小したりしても、画面の同じ場所に貼り付いたままになります（例えば真ん中に置いて固定すれば、ページを送ってもずっと真ん中に残ります）。固定中はシートの右下にピンの印が付き、メニューのボタンは「固定中」と表示されます。もう一度選ぶと固定が解除され、シートはその時点での位置のままページ側に戻ります。固定したシートをドラッグして動かしたり大きさを変えたりすると、離した場所が新しい固定位置になります。横並び・縦並び表示のときは「選択中以外を全て削除」も表示され、選ぶと、選択中のシート以外のシートがすべてのページから削除されます（削除したシートは「元に戻す」で戻せます）。横並び・縦並び表示で、長押ししたページ自身にシートが無いときは、そのページの上に重なって置かれているシートが削除の対象になります。真ん中の × ボタンか、メニューの外側をタップすると閉じます。</p>
+      <p class="help-desc">設定の「表示モード」で切り替えます。全ページが横（または縦）につながって表示され、ドラッグで移動、ピンチで拡大・縮小できます。ページ同士の間隔は設定で調整できます。シート・印・マーカー・ペンはページごとにそのまま使えます。赤シートは初期状態では1ページ目にだけ表示されます。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">拡大・縮小とスクロール</h4>
       <p class="help-desc">2本指ピンチで拡大・縮小できます。シート以外の場所は1本指ドラッグでスクロールできます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">シート（赤シート）</h4>
+      <p class="help-desc">ドラッグで移動し、選んだシートのつまみで大きさを変えます（画像の外にも引き出せます）。赤・オレンジ色の字を隠します。隠れにくい字は、設定の「シートの濃さ」を上げると隠れやすくなります。シートは追加・削除でき、位置と大きさはページごとに覚えられます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">長押しメニュー</h4>
+      <p class="help-desc">シート以外の場所を0.3秒ほど長押しすると、その場所を中心に丸いメニューが開きます。その場所へのシートの追加、選択中のシートの削除・固定、濃さの調整ができます。固定したシートは、ページを送ったり拡大・縮小したりしても画面の同じ場所に残ります（右下にピンの印が付きます）。横並び・縦並び表示では「選択中以外を全て削除」も選べます。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">答え合わせ（左下の目のボタン）</h4>
@@ -2207,51 +2253,63 @@
     </div>
     <div class="help-group">
       <h4 class="help-title">印（ダブルタップ）</h4>
-      <p class="help-desc">通常時は、ダブルタップ（マウスならダブルクリック）でその場所に丸い印がつき、印の上をダブルタップするとその印が消えます。印は紙の上だけでなく、紙のまわりの背景の部分にもつけられます。印の大きさは上の「印の大きさ」スライダーで、印の色は「印の色」の色相バーで好きな色に変えられます（すでにつけた印の色も一緒に変わります）。</p>
+      <p class="help-desc">ダブルタップ（マウスならダブルクリック）でその場所に丸い印がつき、印の上をダブルタップすると消えます。紙の上だけでなく、まわりの背景にもつけられます。大きさは設定の「印の大きさ」、色は「印の色」で変えられ、色はすでにつけた印にも反映されます。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">緑マーカー（左上・一番上のボタン）</h4>
-      <p class="help-desc">左上のボタンを押して、隠したい部分をドラッグすると緑マーカーが引けます。赤シートを重ねると、マーカー部分の文字が隠れます。マーカーを消すときは、モードをオンにしたままマーカーをダブルタップします。濃さは「緑マーカーの不透明度」で調整できます。</p>
+      <p class="help-desc">ボタンを押して隠したい部分をドラッグすると、緑マーカーが引けます。赤シートを重ねると、マーカー部分の文字が隠れます。消すときは、モードをオンにしたままマーカーをダブルタップします。濃さは設定の「緑マーカーの不透明度」で調整できます。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">ペン（左上・緑マーカーの下のボタン）</h4>
-      <p class="help-desc">左上のペンのボタンを押すとペンモードになり、ドラッグした軌跡に線が書けます。メモや丸つけなど、自由に書き込めます。線はページごとに残り、書き出し（PDF・画像）にも入ります。色（黒・赤・青）と太さは、ペンのボタンを長押しすると出てくるカードで変えられます。どちらもこれから書く線に反映されます。もう一度ボタンを押すとオフになります。</p>
+      <p class="help-desc">ボタンを押すとペンモードになり、ドラッグした軌跡に線が書けます。線はページごとに残り、書き出し（PDF・画像）にも入ります。色（黒・赤・青）と太さは、ペンのボタンを長押しすると出てくるカードで変えられます。もう一度ボタンを押すとオフになります。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">消しゴム（左上の消しゴムのボタン）</h4>
-      <p class="help-desc">左上の消しゴムボタンを押すと消しゴムがオンになり、印と緑マーカーとペンの線を消せます。消したいものをタップしたり、ドラッグでなぞったりすると消えます。緑マーカーとペンの線は、1つ分（線1本分）がまとめて消えます。なぞってまとめて消した分も、「元に戻す」1回で戻せます。もう一度ボタンを押すとオフになります。</p>
+      <p class="help-desc">ボタンを押すと消しゴムがオンになり、印と緑マーカーとペンの線を消せます。消したいものをタップしたり、ドラッグでなぞったりすると消えます。緑マーカーとペンの線は、1つ分（線1本分）がまとめて消えます。もう一度ボタンを押すとオフになります。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">スポイト（左上・消しゴムの下のボタン）</h4>
-      <p class="help-desc">ピンク色など、赤シートで隠れにくい色の字を隠したいときに使います。左上のスポイトボタンを押すと、ボタンの横にカードが表示されます。カードの「色を置換する」を押すとカードが隠れるので、そのまま隠したい色の字をタップすると、その色に近い部分が、その場所の紙の明るさに合わせた赤に変わり、赤シートで隠れるようになります。写真のページでは紙が真っ白ではないため、変換後の赤も紙に合わせて少し落ち着いた明るさになります。スポイトが終わるとカードがまた表示されます。黒い字や白い部分は変わりません。変換はタップしたページだけに適用されます。カードの「近さの許容範囲」スライダーで、赤に変える色の範囲を調整できます（大きくすると少し離れた色まで変わり、小さくすると近い色だけが変わります）。スライダーはスポイトの前に調整しておくこともできます。「ふちの広さ」スライダーでは、変換した字の周りに敷く下敷きの広さを調整できます（0にするとふちなしになり、大きくすると広くなります。写真のページでは小さめにすると、周りの紙との違和感が減ります）。下敷きのふちは自動でぼかされ、下敷きには周りの紙のざらつきも引き継がれるので、ふちを広くしても字の形が浮きにくくなっています。「変換を元に戻す」を押すと、そのページは元の色に戻ります。別の色で変換し直したいときは、カードの「色を置換する」からもう一度スポイトすると、変換が新しい色に置き換わります。書き出し（PDF・画像）にも変換後の色で反映されます。カードの「範囲を指定する」を押すと、変換する範囲をドラッグで四角く囲んで指定できます（複数指定できます）。ドラッグはページの外側から始めることもでき、その場合はページの端から範囲が広がります。範囲の指定はスポイトの前でも後でもでき、消すまでそのページに残って、次のスポイト変換にもそのまま使われます。範囲を指定している間は、画面下の「完了」を押すと変換に反映されます。指定した範囲は、範囲指定の最中にその四角をダブルタップすると1か所だけ消すこともできます。カードの「緑マーカーにする」を押してから色の字をタップすると、色変換はせず、その色の字がある部分を自動で見つけて、緑マーカーをまとめてつけることもできます。タップすると、見つけた部分にプレビューのマーカーが表示され、画面下に「色の効果範囲」スライダーと「完了」ボタンが出ます。スライダーを動かすとプレビューがその場で変わるので、ちょうどいい範囲に合わせてから「完了」を押すと、その内容でマーカーがつきます（「キャンセル」を押すとマーカーはつきません）。写真の手書き文字など、色変換では隠しきれないときに便利です。「色の効果範囲」の値は一度調整すると覚えられ、次の緑マーカーのスポイトでも最初の値として使われます。範囲を指定しているときは、その範囲の中だけにマーカーがつきます。つけたマーカーは手で引いた緑マーカーと同じように、消しゴムで消したり、元に戻すで取り消したりできます。カードの「紙の補正」を押すと、メニューの「ファイル」にある「紙の補正」の項目へ移動します。</p>
+      <p class="help-desc">ピンク色など、赤シートで隠れにくい色の字を隠すための機能です。スポイトをオンにして「色を置換する」を押し、隠したい色の字をタップすると、その色に近い部分が、その場所の紙に合わせた赤に変わります。変える色の範囲は「近さの許容範囲」、字の周りに敷く下敷きの広さは「ふちの広さ」で調整できます。「範囲を指定する」では、変換する範囲をドラッグで四角く囲めます。「緑マーカーにする」では、色を変えずに、その色の字の部分へ緑マーカーを自動でつけられます。「変換を元に戻す」で、そのページを元の色に戻せます。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">紙の補正（写真のページ）</h4>
-      <p class="help-desc">写真で読み込んだページは、光のムラや影で紙の色が場所ごとに違い、赤シートで隠れにくくなることがあります。「ファイル」の「紙の補正」で「このページに補正をかける」を押すと、明るさのムラや影、色かぶりを取り除いて均一な白さに整えます。「補正の強さ」スライダーで効き具合を調整でき、補正済みのページでは動かすとその場でかけ直されます。「すべてのページにかける」で全ページにまとめてかけられます。補正はページごとに保存され、書き出しにも反映されます。「このページの補正を外す」で元の写真の色に戻ります。スポイト変換をしているページでは、補正の上に変換が重なります。</p>
+      <p class="help-desc">写真のページの明るさのムラや影、色かぶりを取り除いて、均一な白さに整えます。「ファイル」の「紙の補正」から、表示中のページだけ、または全ページにかけられます。「補正の強さ」で効き具合を調整でき、「このページの補正を外す」で元の写真の色に戻ります。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">元に戻す・やり直し（左上の矢印ボタン）</h4>
-      <p class="help-desc">左上のスポイトボタンの下にある左向きの矢印ボタンを押すと、直前の操作を元に戻せます。印や緑マーカー、ペンの線の追加・削除（消しゴムで消した分も含みます）と、赤シートの追加・削除が対象で、最大で30回分までさかのぼれます。シートの移動や大きさ変更は対象外です。キーボードの Ctrl + Z（Macは Cmd + Z）でも元に戻せます。その下にある右向きの矢印ボタンは「やり直し」で、元に戻した操作をもう一度やり直せます。キーボードでは Ctrl + Shift + Z（Macは Cmd + Shift + Z）、または Ctrl + Y でもやり直せます。なお、元に戻したあとに新しい操作をすると、やり直しはできなくなります。</p>
+      <p class="help-desc">左向きの矢印ボタンで、直前の操作を元に戻せます。印・マーカー・ペンの追加と削除（消しゴムで消した分も含みます）と、シートの追加と削除が対象で、最大30回分までさかのぼれます。シートの移動や大きさ変更は対象外です。キーボードの Ctrl + Z（Macは Cmd + Z）でも元に戻せます。右向きの矢印ボタンは「やり直し」です。</p>
     </div>
     <div class="help-group">
-      <h4 class="help-title">ボタンの不透明度</h4>
-      <p class="help-desc">ボタンが邪魔な時は、上の「ボタンの不透明度」スライダーを下げるとボタンの背景が透けて、下の紙が見えやすくなります。</p>
+      <h4 class="help-title">作業の保存と再開</h4>
+      <p class="help-desc">「作業をファイルに保存」で、文書そのものとシート・印・マーカー・ペンの位置、開いていたページや設定を1つのファイルに保存できます。「保存したファイルを開く」で続きから再開でき、別の端末でも開けます。自動保存をオンにすると、このブラウザの中に自動で保存され、次に開いたときに再開できます（保存は1つだけで、上書きされます）。テーマや「その他」などの設定はファイルに含まれず、このブラウザに保存されます。</p>
     </div>
     <div class="help-group">
-      <h4 class="help-title">背景のドット</h4>
-      <p class="help-desc">PDFや画像のまわりの背景は、ノートのようなドット柄になっています。「設定」の「背景にドットを表示」をオフにすると、単色の背景に戻ります。</p>
+      <h4 class="help-title">書き出し（PDF・画像）</h4>
+      <p class="help-desc">「書き出し」から、今ある全ページを1つのPDFにまとめて書き出せます。「焼き込む要素」で、印や緑マーカー、ペンの線を入れるかどうかを選べます。「このページを画像で保存」を押すと、表示中のページだけを画像（PNG）として保存できます。どちらも赤シート自体は写りません。</p>
     </div>
     <div class="help-group">
-      <h4 class="help-title">紙の温かみフィルター</h4>
-      <p class="help-desc">ダークモードでは、紙の白がまぶしく見えることがあります。「設定」の「テーマ」にある「紙の温かみフィルター」の強さを上げると、赤シートも含めた全体の上から淡いベージュのフィルターがかかり、強さを上げるほど全体が暗くなります。フィルターはシートの上からかかるので、シートで隠れる具合は元の色のまま変わりません。ライトモードではかかりません。</p>
+      <h4 class="help-title">設定プリセット</h4>
+      <p class="help-desc">今の設定を、このブラウザに初期値として保存できます。まっさらな状態で開いたときはプリセットの値で始まり、作業を再開したときは作業に保存されていた設定が優先されます。詳しくは設定の「設定プリセット」の説明をご覧ください。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">情報削減モード（右上の「i」ボタン）</h4>
-      <p class="help-desc">暗記に集中したい時は、右上のメニューボタンの下にある「i」ボタンで情報削減モードにすると、ページ切り替えのボタンと「i」ボタン以外が隠れます。ツールは自動で閉じますが、左端のバーをタップすれば情報削減モード中でも出せます。もう一度押すと元に戻ります。情報削減モード中は、赤シートの大きさ変更は角のつまみだけでできます。</p>
+      <p class="help-desc">暗記に集中したいときにオンにすると、ページ切り替えのボタンと「i」ボタン以外が隠れます。左端のバーをタップすれば、モード中でもツールだけは出せます。もう一度押すと元に戻ります。モード中は、赤シートの大きさ変更は角のつまみだけでできます。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">ボタンの不透明度</h4>
+      <p class="help-desc">設定で下げると、ボタンの背景が透けて、下の紙が見えやすくなります。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">背景のドット</h4>
+      <p class="help-desc">紙のまわりの背景は、ノートのようなドット柄になっています。設定の「背景にドットを表示」をオフにすると、単色の背景に戻ります。</p>
+    </div>
+    <div class="help-group">
+      <h4 class="help-title">紙の温かみフィルター</h4>
+      <p class="help-desc">ダークモードでは、紙の白がまぶしく見えることがあります。設定の「テーマ」にある「紙の温かみフィルター」の強さを上げると、全体の上から淡いベージュのフィルターがかかり、上げるほど全体が暗くなります。シートで隠れる具合は元の色のまま変わりません。ライトモードではかかりません。</p>
     </div>
     <div class="help-group">
       <h4 class="help-title">左利きモード</h4>
-      <p class="help-desc">「設定」の「その他」にある「左利きモード」をオンにすると、ほぼすべてのボタンの配置が左右反対になります。メニューボタンは左上に移り、メニューは左側から開きます。緑マーカーなどのボタンは右上に、目のボタンは右下に、ページ移動のボタンは左下に移ります。赤シートのつまみも右側（右上角と右辺・上辺）に移るので、シートは左下側をつかんで動かします。ズーム表示（右上）の位置は変わりません。ページ移動ボタンの上での左右フリックの向きは、左利きモードでも変わりません。</p>
+      <p class="help-desc">設定の「その他」にある「左利きモード」をオンにすると、ほぼすべてのボタンの配置が左右反対になります。赤シートのつまみも右側に移るので、シートは左下側をつかんで動かします。ズーム表示（右上）の位置は変わりません。</p>
     </div>
     <p class="note">iPhoneの写真が開けない場合は、写真アプリでスクリーンショットを撮るか、JPEGで書き出してから読み込んでみてください。</p>
     <p class="note">ファイルはこの端末の中だけで処理され、どこにも送信されません。</p>
@@ -8757,7 +8815,7 @@
      its number fields write straight into the drawer's
      fields, which are what getPdfPageRange reads at load
      time; syncStartRangeUI then paints the card's side from
-     that shared state. Its 「作業を再開する」 button (directly
+     that shared state. Its 「ファイルから作業を再開する」 button (directly
      below the 「PDF・画像を開く」 button) is a label for #sessionFileInput,
      so a saved file picked there takes the ordinary
      loadSessionFile path, and the card is dismissed from
@@ -8790,6 +8848,55 @@
   // 「すべてのページ」 off too, exactly like the drawer's
   // row (see wireRangeRowTap in the page-range section)
   wireRangeRowTap(startFromInput.closest('.pdf-range-inputs'));
+  /* ---------- keyboard fit （キーボード表示中も入力欄を見せる） ----------
+     The backdrop is sized in svh, which does not shrink when
+     the on-screen keyboard opens: the card stayed centred on
+     the full screen, so its lower part — the page-range
+     number fields — ended up hidden behind the keyboard, and
+     scrolling inside the card could not lift them into the
+     area actually visible. While the keyboard is up (the
+     visual viewport notably shorter than the layout
+     viewport), the backdrop is pinned to the visual viewport
+     instead, so the card re-centres in the space above the
+     keyboard and its max height follows; the inline styles
+     come off again when the keyboard closes, returning the
+     card to its CSS size. On top of that, focusing a
+     page-range field scrolls it to the middle of its scroll
+     container once the keyboard has settled, so the field
+     being typed into is the one on screen. The drawer's
+     fields get the scroll half of this: the drawer keeps its
+     full height, but centring the field inside it still
+     lifts it clear of the keyboard. */
+  var startCard = startBackdrop.querySelector('.start-card');
+  function fitStartCardToVisualViewport(){
+    var vv = window.visualViewport;
+    if(!vv || startBackdrop.hidden) return;
+    if(vv.height < window.innerHeight * 0.85){
+      startBackdrop.style.height = vv.height + 'px';
+      startBackdrop.style.top = vv.offsetTop + 'px';
+      startCard.style.maxHeight = Math.max(160, vv.height - 36) + 'px';
+    } else {
+      startBackdrop.style.height = '';
+      startBackdrop.style.top = '';
+      startCard.style.maxHeight = '';
+    }
+  }
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize', fitStartCardToVisualViewport);
+    window.visualViewport.addEventListener('scroll', fitStartCardToVisualViewport);
+  }
+  [startFromInput, startToInput, pdfFromInput, pdfToInput].forEach(function(input){
+    input.addEventListener('focus', function(){
+      setTimeout(function(){
+        if(document.activeElement !== input) return;
+        fitStartCardToVisualViewport();
+        if(input.scrollIntoView){
+          var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          input.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+        }
+      }, 350);
+    });
+  });
   document.getElementById('startSampleBtn').addEventListener('click', function(){
     hideStartScreen();
     drawSample();
