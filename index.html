@@ -40,7 +40,7 @@
     document.documentElement.setAttribute('data-startup-auto', 'pending');
   }
 </script>
-<link rel="icon" type="image/png" href="icon-192.png" type="image/png" />
+<link rel="icon" href="icon-192.png" type="image/png" />
 <link rel="apple-touch-icon" href="icon-180.png" />
 <!-- PWA manifest: lets the app be added to the home screen and
      launched full-screen like a native app. The icons are the
@@ -61,6 +61,13 @@
      time a PDF is actually opened (see ensurePdfJs in the
      script), so a session that never touches a PDF starts
      without that download and parse cost. -->
+<!-- Google Identity Services: used only by the Googleドライブ
+     連携 (see the drive section in the script). It renders no
+     UI of its own here — the app calls its token client from
+     the 連携 button. When it cannot load (offline, blocked),
+     the rest of the app is unaffected and the drive view just
+     reports that the connection could not be started. -->
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
   :root{
     color-scheme:light;
@@ -1143,6 +1150,22 @@
     .page-item.just-moved{animation:none}
   }
 
+  /* ---------- Googleドライブ library list ----------
+     Rows mirror the page list's shape (same panel fill, border
+     and radius) so the drive view reads as part of the same
+     drawer; the name button opens the file, and the two small
+     text buttons beside it rename / delete it in place. */
+  .drive-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+  .drive-item{display:flex;align-items:center;gap:6px;padding:7px 8px 7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)}
+  .drive-item .d-main{flex:1;min-width:0;background:none;border:0;color:var(--ink);text-align:left;padding:4px 2px;min-height:2rem}
+  .drive-item .d-name{display:block;font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .drive-item .d-meta{display:block;font-size:11px;font-weight:400;color:var(--ink-2);margin-top:2px}
+  .drive-item .d-act{flex:none;min-height:2rem;padding:4px 9px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:11.5px;font-weight:700;line-height:1.2}
+  .drive-item .d-act:active{background:var(--panel-2)}
+  .drive-item .d-act.danger{color:var(--red)}
+  .drive-item .d-rename-input{flex:1;min-width:0;font-size:13px;font-weight:700;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-height:2rem}
+  .drive-empty{font-size:12.5px;color:var(--ink-2);margin:10px 0 0;line-height:1.6}
+
   .grid{display:grid;grid-template-columns:1fr;gap:12px}
   .ctl label{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:2px}
   .ctl label output{color:var(--red);font-weight:800}
@@ -1994,6 +2017,11 @@
       <span class="mi-label">作業の保存と再開</span>
       <span class="mi-arrow" aria-hidden="true">›</span>
     </button>
+    <button class="menu-item" type="button" data-view="drive">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.48A4 4 0 0 0 6 19h11.5Z"/></svg>
+      <span class="mi-label">Googleドライブ</span>
+      <span class="mi-arrow" aria-hidden="true">›</span>
+    </button>
     <div class="menu-divider" role="separator" aria-hidden="true"></div>
     <button class="menu-item" type="button" id="menuPagesBtn" data-view="pages">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
@@ -2020,7 +2048,7 @@
     <p class="autosave-time" id="menuAutosaveTime" hidden>
       <span id="menuAutosaveTimeText"></span>
     </p>
-    <p class="version-label" id="menuVersion">indev 2.3</p>
+    <p class="version-label" id="menuVersion">indev 2.4</p>
   </div>
 
   <div class="drawer-view" id="view-file" hidden>
@@ -2133,6 +2161,33 @@
       <button class="btn" type="button" id="autosaveResumeBtn">自動保存した作業を再開する</button>
       <button class="btn danger" type="button" id="autosaveDeleteBtn">自動保存データを消す</button>
     </div>
+  </section>
+  </div>
+
+  <div class="drawer-view" id="view-drive" hidden>
+  <section class="card" aria-label="Googleドライブ連携">
+    <h3>Googleドライブ連携</h3>
+    <p class="hint">連携すると、開いたPDF・画像・作業ファイルがGoogleドライブの「redsheet-web」フォルダに自動で保存され、ライブラリから他の端末でも開けるようになります。連携中は、作業の自動保存もドライブに行われます。アプリが触れるのは「redsheet-web」フォルダの中だけです。</p>
+    <p class="docmeta" id="driveStatus">連携していません。</p>
+    <div class="export-btns">
+      <button class="btn primary" type="button" id="driveConnectBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.48A4 4 0 0 0 6 19h11.5Z"/></svg>
+        Googleドライブと連携する
+      </button>
+      <button class="btn danger" type="button" id="driveDisconnectBtn" hidden>
+        連携を解除する
+      </button>
+    </div>
+    <p class="hint" style="margin:8px 0 0">連携は約1時間で期限切れになります。その場合は、もう一度連携してください（ファイルはドライブに残ります）。</p>
+  </section>
+  <section class="card" id="driveLibraryCard" aria-label="ドライブのライブラリ" hidden>
+    <h3>ライブラリ</h3>
+    <p class="hint">「redsheet-web」フォルダの中身です。名前をタップすると、そのままアプリで開きます。名前変更と削除（ゴミ箱／完全削除）もここからできます。</p>
+    <div class="export-btns">
+      <button class="btn" type="button" id="driveRefreshBtn">一覧を更新する</button>
+    </div>
+    <div class="drive-list" id="driveFileList"></div>
+    <p class="docmeta" id="driveLibInfo"></p>
   </section>
   </div>
 
@@ -2466,7 +2521,7 @@
   <div class="drawer-view" id="view-about" hidden>
   <section class="card" aria-label="バージョン情報">
     <h3>バージョン情報</h3>
-    <p class="about-version" id="aboutVersion">indev 2.3</p>
+    <p class="about-version" id="aboutVersion">indev 2.4</p>
   </section>
   <section class="card" aria-label="プライバシーについて">
     <h3>プライバシーについて</h3>
@@ -7913,12 +7968,13 @@
     file: document.getElementById('view-file'),
     export: document.getElementById('view-export'),
     session: document.getElementById('view-session'),
+    drive: document.getElementById('view-drive'),
     pages: document.getElementById('view-pages'),
     settings: document.getElementById('view-settings'),
     help: document.getElementById('view-help'),
     about: document.getElementById('view-about')
   };
-  var DRAWER_VIEW_TITLES = { file: 'ファイル', export: '書き出し', session: '作業の保存と再開', pages: 'ページ管理', settings: '設定', help: '使い方', about: '情報' };
+  var DRAWER_VIEW_TITLES = { file: 'ファイル', export: '書き出し', session: '作業の保存と再開', drive: 'Googleドライブ', pages: 'ページ管理', settings: '設定', help: '使い方', about: '情報' };
   /* the 情報 view shows the same version string as the menu
      footer's label; copy it across so the version only ever
      has to be updated in one place (the footer markup) */
@@ -7936,6 +7992,11 @@
     drawerBack.hidden = !name;
     drawerTitle.textContent = name ? DRAWER_VIEW_TITLES[name] : 'メニュー';
     drawer.scrollTop = 0;
+    /* opening the drive view re-reads the connection state
+       (a token may have expired while the drawer was closed)
+       and refreshes the library listing (syncDriveUI is a
+       hoisted function declaration from the drive section) */
+    if(name === 'drive') syncDriveUI();
   }
   menuList.querySelectorAll('[data-view]').forEach(function(b){
     b.addEventListener('click', function(){ showDrawerView(b.dataset.view); });
@@ -8777,6 +8838,12 @@
         }
       }
       refreshStripFull(true);
+      /* Googleドライブ連携中は、開いたファイルをそのまま
+         「redsheet-web」フォルダへ自動保存する (driveOnFilesOpened
+         is a hoisted function declaration from the drive
+         section; it is a no-op while unlinked, and files that
+         were opened FROM the library skip the round trip) */
+      driveOnFilesOpened(supported);
     });
   }
   function handleFile(file){ if(file) handleFiles([file], 'replace'); }
@@ -12061,6 +12128,10 @@
         }
         restoreSession(data).then(function(){
           setSessionBusy(false);
+          /* a 作業ファイル opened by hand joins the drive
+             library too while linked (same hook as the
+             document loader; library-opened files skip it) */
+          driveOnFilesOpened([file]);
         }, function(err){
           setSessionBusy(false);
           toast('保存ファイルの読み込みに失敗しました。');
@@ -12585,6 +12656,489 @@
       clearStartupAutoPending();
     });
   }
+
+  /* ---------- Googleドライブ連携 ----------
+     Server-less, exactly as designed with the reader: Google
+     Identity Services' token model runs entirely in the
+     browser, the access token lives in memory only (short-
+     lived, never persisted; when it lapses the reader taps
+     連携 again), and the scope is drive.file only, so the app
+     can see and touch just the files it created itself.
+     Everything the app writes goes into one folder it creates
+     at the drive root, 「redsheet-web」:
+       - a file the reader opens (PDF / 画像 / 作業ファイル) is
+         copied into the folder automatically while linked and
+         becomes part of the library (a same-named file already
+         there is updated in place, never duplicated);
+       - the library lists that folder: tapping a name opens
+         the file straight into the app, and rename / delete
+         (ゴミ箱 or 完全削除) happen in place;
+       - while linked with a live token, the autosave also
+         mirrors the same work JSON as the 端末内 autosave
+         into the folder as 「autosave_DegiAnkiConfig.json」,
+         so the work can be resumed on another device by
+         opening that file from the library there.
+     Unlinked, offline, or with an expired token, every drive
+     entry point quietly does nothing and the app behaves
+     exactly as it did before this section existed. Sign-in
+     can only succeed from the registered origin
+     (https://ayu-bubu.github.io); anywhere else Google
+     refuses and the attempt simply reports failure. */
+  var DRIVE_CLIENT_ID = '601926411023-dak0uv8a1kgehf00petb5tuc29tj0vij.apps.googleusercontent.com';
+  var DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  var DRIVE_FOLDER_NAME = 'redsheet-web';
+  var DRIVE_AUTOSAVE_NAME = 'autosave_DegiAnkiConfig.json';
+  var DRIVE_API = 'https://www.googleapis.com/drive/v3';
+  var DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
+  var driveToken = null;          // access token, memory only
+  var driveTokenExpiresAt = 0;    // ms epoch, with a safety margin shaved off
+  var driveTokenClient = null;
+  var driveFolderId = null;       // cached id of the 「redsheet-web」 folder
+  var driveExpired = false;       // a token was held and lapsed / was rejected
+  var driveSuppressUpload = false; // true while opening a file FROM the library
+  var driveUploadBusy = false;
+  var driveLibBusy = false;
+  var driveAutosaveBusy = false;
+  var driveLastSig = null;        // signature of the work last mirrored to drive
+  var driveLastSaveAt = null;     // ISO time of that mirror
+
+  function driveConnected(){
+    return !!driveToken && Date.now() < driveTokenExpiresAt;
+  }
+  /* a 401 (or the clock) says the token is gone: drop it and
+     let the view ask for a fresh 連携 — nothing else about
+     the app changes, the local autosave keeps running */
+  function driveNoteExpiry(){
+    if(!driveToken) return;
+    driveToken = null;
+    driveTokenExpiresAt = 0;
+    driveFolderId = null;
+    driveExpired = true;
+    syncDriveUI();
+  }
+  function syncDriveUI(){
+    var st = document.getElementById('driveStatus');
+    if(!st) return;
+    var conn = document.getElementById('driveConnectBtn');
+    var disc = document.getElementById('driveDisconnectBtn');
+    var lib = document.getElementById('driveLibraryCard');
+    if(driveConnected()){
+      st.textContent = '連携中です。開いたファイルは「redsheet-web」フォルダに自動で保存されます。' +
+        (driveLastSaveAt ? 'ドライブへの自動保存：' + fmtDateTime(driveLastSaveAt) + '。' : '');
+      conn.hidden = true;
+      disc.hidden = false;
+      lib.hidden = false;
+    } else {
+      st.textContent = driveExpired
+        ? '連携の有効期限が切れました。もう一度連携してください。'
+        : '連携していません。';
+      conn.hidden = false;
+      disc.hidden = true;
+      lib.hidden = true;
+    }
+  }
+
+  /* ----- sign-in (token model) ----- */
+  function driveGisReady(){
+    return !!(window.google && google.accounts && google.accounts.oauth2);
+  }
+  /* the GIS script loads async in the head; a tap on 連携
+     that lands before it arrives waits briefly for it
+     instead of failing outright */
+  function driveWaitForGis(tries){
+    return new Promise(function(resolve){
+      (function poll(){
+        if(driveGisReady()){ resolve(true); return; }
+        if(tries <= 0){ resolve(false); return; }
+        tries--;
+        setTimeout(poll, 250);
+      })();
+    });
+  }
+  function driveEnsureTokenClient(){
+    if(driveTokenClient) return true;
+    if(!driveGisReady()) return false;
+    driveTokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: DRIVE_CLIENT_ID,
+      scope: DRIVE_SCOPE,
+      callback: function(resp){
+        if(resp && resp.access_token){
+          driveToken = resp.access_token;
+          var secs = resp.expires_in ? Number(resp.expires_in) : 3600;
+          driveTokenExpiresAt = Date.now() + Math.max(60, secs - 60) * 1000;
+          driveExpired = false;
+          syncDriveUI();
+          toast('Googleドライブと連携しました。');
+          driveEnsureFolder().then(function(){
+            driveRefreshLibrary();
+            driveAutosaveTick();
+          }, function(){});
+        } else {
+          toast('連携できませんでした。もう一度お試しください。');
+        }
+      },
+      error_callback: function(){
+        /* popup closed, origin not registered, not a test
+           user — all read the same way to the reader */
+        toast('連携できませんでした。もう一度お試しください。');
+      }
+    });
+    return true;
+  }
+  document.getElementById('driveConnectBtn').addEventListener('click', function(){
+    driveWaitForGis(20).then(function(ok){
+      if(!ok || !driveEnsureTokenClient()){
+        toast('連携の準備ができませんでした。通信状態を確認して、もう一度お試しください。');
+        return;
+      }
+      try{ driveTokenClient.requestAccessToken({ prompt: '' }); }
+      catch(e){ toast('連携できませんでした。もう一度お試しください。'); }
+    });
+  });
+  document.getElementById('driveDisconnectBtn').addEventListener('click', function(){
+    var tok = driveToken;
+    driveToken = null;
+    driveTokenExpiresAt = 0;
+    driveFolderId = null;
+    driveExpired = false;
+    driveLastSig = null;
+    if(tok && driveGisReady() && google.accounts.oauth2.revoke){
+      try{ google.accounts.oauth2.revoke(tok, function(){}); }catch(e){}
+    }
+    syncDriveUI();
+    toast('連携を解除しました。ドライブに保存したファイルはそのまま残ります。');
+  });
+
+  /* ----- Drive API plumbing ----- */
+  function driveFetch(url, opts){
+    opts = opts || {};
+    var headers = {};
+    var src = opts.headers || {};
+    Object.keys(src).forEach(function(k){ headers[k] = src[k]; });
+    headers['Authorization'] = 'Bearer ' + driveToken;
+    var init = { method: opts.method || 'GET', headers: headers };
+    if(opts.body != null) init.body = opts.body;
+    return fetch(url, init).then(function(r){
+      if(r.status === 401){ driveNoteExpiry(); throw new Error('drive-auth'); }
+      return r;
+    });
+  }
+  function driveApiJson(url, opts){
+    return driveFetch(url, opts).then(function(r){
+      if(!r.ok) throw new Error('drive-http-' + r.status);
+      return r.json();
+    });
+  }
+  /* the 「redsheet-web」 folder: found by name among the files
+     this app may see (drive.file keeps that list to the
+     app's own), created at the drive root on first use */
+  function driveEnsureFolder(){
+    if(driveFolderId) return Promise.resolve(driveFolderId);
+    var q = "name = '" + DRIVE_FOLDER_NAME + "' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+    return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) + '&fields=' + encodeURIComponent('files(id,name)')).then(function(data){
+      var files = (data && data.files) || [];
+      if(files.length){ driveFolderId = files[0].id; return driveFolderId; }
+      return driveApiJson(DRIVE_API + '/files', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify({ name: DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' })
+      }).then(function(created){
+        driveFolderId = created.id;
+        return driveFolderId;
+      });
+    });
+  }
+  function driveFindInFolder(name){
+    return driveEnsureFolder().then(function(folderId){
+      var q = "'" + folderId + "' in parents and name = '" + String(name).replace(/'/g, "\\'") + "' and trashed = false";
+      return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) + '&fields=' + encodeURIComponent('files(id,name)')).then(function(data){
+        var files = (data && data.files) || [];
+        return files.length ? files[0] : null;
+      });
+    });
+  }
+  /* resumable upload: one session-init request (create with
+     the folder as parent, or PATCH against the existing id),
+     then the bytes themselves to the session URI — so files
+     of any size go up, not just ones under the simple-upload
+     limit. The session URI is itself the capability for the
+     PUT, so it carries no Authorization header. */
+  function driveUpload(name, blob, fileId){
+    return driveEnsureFolder().then(function(folderId){
+      var meta = fileId ? { name: name } : { name: name, parents: [folderId] };
+      var url = DRIVE_UPLOAD_API + '/files' + (fileId ? '/' + encodeURIComponent(fileId) : '') + '?uploadType=resumable';
+      return driveFetch(url, {
+        method: fileId ? 'PATCH' : 'POST',
+        headers: {
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Type': (blob && blob.type) || 'application/octet-stream',
+          'X-Upload-Content-Length': String(blob ? blob.size : 0)
+        },
+        body: JSON.stringify(meta)
+      }).then(function(r){
+        if(!r.ok) throw new Error('drive-upload-init');
+        var loc = r.headers.get('Location');
+        if(!loc) throw new Error('drive-upload-init');
+        return fetch(loc, { method: 'PUT', body: blob }).then(function(r2){
+          if(!r2.ok) throw new Error('drive-upload-body');
+          return r2.json().catch(function(){ return {}; });
+        });
+      });
+    });
+  }
+
+  /* ----- automatic library registration on open -----
+     Called from the two places a file genuinely opens: the
+     document loader (PDF / 画像) and the 作業ファイル loader
+     (JSON). Files opened FROM the library set the suppress
+     flag first (their bytes are already in the folder — and
+     even if the flag were missed, the same-name update in
+     driveUpload means no duplicate would appear). */
+  function driveOnFilesOpened(files){
+    if(driveSuppressUpload){ driveSuppressUpload = false; return; }
+    if(!driveConnected() || !files || !files.length) return;
+    if(driveUploadBusy) return;
+    driveUploadBusy = true;
+    var chain = Promise.resolve();
+    var failed = false;
+    Array.prototype.slice.call(files).forEach(function(f){
+      chain = chain.then(function(){
+        return driveFindInFolder(f.name).then(function(found){
+          return driveUpload(f.name, f, found ? found.id : null);
+        }).then(function(){}, function(){ failed = true; });
+      });
+    });
+    chain.then(function(){
+      driveUploadBusy = false;
+      if(failed) toast('ドライブへの保存に失敗したファイルがありました。');
+      else driveRefreshLibrary();
+    });
+  }
+
+  /* ----- the library ----- */
+  function driveRefreshLibrary(){
+    if(!driveConnected() || driveLibBusy) return;
+    driveLibBusy = true;
+    driveEnsureFolder().then(function(folderId){
+      var q = "'" + folderId + "' in parents and trashed = false";
+      var fields = 'files(id,name,mimeType,size,modifiedTime)';
+      return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) +
+        '&orderBy=' + encodeURIComponent('modifiedTime desc') +
+        '&fields=' + encodeURIComponent(fields));
+    }).then(function(data){
+      driveLibBusy = false;
+      renderDriveLibrary((data && data.files) || []);
+    }, function(){
+      driveLibBusy = false;
+      var info = document.getElementById('driveLibInfo');
+      if(info) info.textContent = '一覧を取得できませんでした。';
+    });
+  }
+  document.getElementById('driveRefreshBtn').addEventListener('click', driveRefreshLibrary);
+  function renderDriveLibrary(files){
+    var list = document.getElementById('driveFileList');
+    var info = document.getElementById('driveLibInfo');
+    if(!list) return;
+    while(list.firstChild) list.removeChild(list.firstChild);
+    if(!files.length){
+      var empty = document.createElement('p');
+      empty.className = 'drive-empty';
+      empty.textContent = 'まだファイルがありません。PDFや画像を開くと、ここに自動で保存されます。';
+      list.appendChild(empty);
+    }
+    files.forEach(function(f){ list.appendChild(driveItemEl(f)); });
+    if(info) info.textContent = files.length ? '全' + files.length + '件' : '';
+  }
+  function driveItemEl(f){
+    var row = document.createElement('div');
+    row.className = 'drive-item';
+    var main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'd-main';
+    var nm = document.createElement('span');
+    nm.className = 'd-name';
+    nm.textContent = f.name || '（名前なし）';
+    var meta = document.createElement('span');
+    meta.className = 'd-meta';
+    var bits = [];
+    if(f.size != null && f.size !== '') bits.push(fmtFileSize(Number(f.size)));
+    if(f.modifiedTime) bits.push(fmtDateTime(f.modifiedTime));
+    meta.textContent = bits.join(' ・ ');
+    main.appendChild(nm);
+    main.appendChild(meta);
+    main.addEventListener('click', function(){ driveOpenFile(f); });
+    var ren = document.createElement('button');
+    ren.type = 'button';
+    ren.className = 'd-act';
+    ren.textContent = '名前変更';
+    ren.addEventListener('click', function(){ driveStartRename(row, f); });
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'd-act danger';
+    del.textContent = '削除';
+    del.addEventListener('click', function(){ driveAskDelete(f); });
+    row.appendChild(main);
+    row.appendChild(ren);
+    row.appendChild(del);
+    return row;
+  }
+  /* opening a library file downloads it and routes it
+     through the very same loaders a local pick uses — a
+     .json goes to the session loader, anything else to the
+     document loader — with the drawer closed behind it */
+  function driveOpenFile(f){
+    if(!driveConnected()){
+      toast('連携の有効期限が切れています。もう一度連携してください。');
+      return;
+    }
+    toast('ドライブから読み込んでいます…');
+    driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id) + '?alt=media').then(function(r){
+      if(!r.ok) throw new Error('drive-download');
+      return r.blob();
+    }).then(function(blob){
+      var file = new File([blob], f.name || 'drive-file', { type: f.mimeType || blob.type || '' });
+      driveSuppressUpload = true;
+      /* a cancelled restore leaves the flag set; clear it
+         after a while so one later genuine open is never
+         silently skipped (a missed suppression is harmless
+         anyway — the same-name update cannot duplicate) */
+      setTimeout(function(){ driveSuppressUpload = false; }, 5 * 60 * 1000);
+      setDrawer(false);
+      if(/\.json$/i.test(file.name)) loadSessionFile(file);
+      else handleFiles([file], 'replace');
+    }, function(){
+      toast('ドライブから開けませんでした。');
+    });
+  }
+  /* rename in place: the row itself turns into an input with
+     保存 / キャンセル, so no dialog has to leave the drawer */
+  function driveStartRename(row, f){
+    while(row.firstChild) row.removeChild(row.firstChild);
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'd-rename-input';
+    input.value = f.name || '';
+    input.setAttribute('aria-label', '新しい名前');
+    var save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'd-act';
+    save.textContent = '保存';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'd-act';
+    cancel.textContent = 'キャンセル';
+    cancel.addEventListener('click', function(){ driveRefreshLibrary(); });
+    save.addEventListener('click', function(){
+      var name = input.value.replace(/^\s+|\s+$/g, '');
+      if(!name){ toast('名前を入力してください。'); return; }
+      save.disabled = true;
+      driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(f.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify({ name: name })
+      }).then(function(){
+        toast('名前を変更しました。');
+        driveRefreshLibrary();
+      }, function(){
+        save.disabled = false;
+        toast('名前を変更できませんでした。');
+      });
+    });
+    row.appendChild(input);
+    row.appendChild(save);
+    row.appendChild(cancel);
+    input.focus();
+    try{ input.setSelectionRange(input.value.length, input.value.length); }catch(e){}
+  }
+  /* delete asks once, with the two depths side by side:
+     はい = ゴミ箱 (recoverable in Drive), the alt button =
+     完全に削除 (gone for good) */
+  function driveAskDelete(f){
+    askYesNo('「' + (f.name || '') + '」を削除しますか？', function(){
+      driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(f.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify({ trashed: true })
+      }).then(function(){
+        toast('ゴミ箱に入れました。');
+        driveRefreshLibrary();
+      }, function(){ toast('削除できませんでした。'); });
+    }, { yesText: 'ゴミ箱に入れる', noText: 'キャンセル', altText: '完全に削除', onAlt: function(){
+      driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id), { method: 'DELETE' }).then(function(r){
+        if(!r.ok) throw new Error('drive-delete');
+        toast('完全に削除しました。');
+        driveRefreshLibrary();
+      }, function(){ toast('削除できませんでした。'); });
+    } });
+  }
+
+  /* ----- autosave mirror to drive -----
+     The same session JSON the manual save and the IndexedDB
+     autosave carry, assembled the same streaming way (one
+     source file's base64 at a time) and uploaded under a
+     fixed name, so each mirror overwrites the last instead
+     of piling up copies. Runs on a slow beat plus when the
+     tab goes hidden, and only while a token is live; a
+     failure just waits for the next beat. */
+  function buildSessionJsonBlob(){
+    var entries = collectSessionEntries();
+    var headJson = JSON.stringify({
+      app: 'red-sheet-app',
+      type: 'session',
+      version: 1,
+      savedAt: new Date().toISOString(),
+      currentPageIdx: currentPageIdx,
+      counters: { nextId: nextId, nextMarkId: nextMarkId, nextGreenId: nextGreenId, nextPenId: nextPenId },
+      settings: collectSessionSettings(),
+      sharedSheets: sharedSheets ? cloneSheets(sharedSheets) : null,
+      sharedSelectedId: (sharedSelectedId != null ? sharedSelectedId : null)
+    });
+    var parts = [headJson.slice(0, -1) + ',"files":['];
+    var chain = Promise.resolve();
+    entries.forEach(function(en, idx){
+      chain = chain.then(function(){
+        return sessionEntryBase64(en).then(function(b64){
+          var meta = JSON.stringify({ id: en.id, kind: en.kind, name: en.name, mime: en.mime });
+          parts.push((idx ? ',' : '') + meta.slice(0, -1) + ',"data":"');
+          parts.push(b64);
+          parts.push('"}');
+        });
+      });
+    });
+    return chain.then(function(){
+      parts.push('],"pages":' + JSON.stringify(buildSessionPages()) + '}');
+      clearSessTags();
+      return new Blob(parts, { type: 'application/json' });
+    }).catch(function(err){
+      clearSessTags();
+      throw err;
+    });
+  }
+  function driveAutosaveTick(){
+    if(!driveConnected() || driveAutosaveBusy || sessionBusy) return;
+    if(!hasAutosavableWork()) return;
+    var sig = null;
+    try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
+    if(!sig || sig === driveLastSig) return;
+    driveAutosaveBusy = true;
+    buildSessionJsonBlob().then(function(blob){
+      return driveFindInFolder(DRIVE_AUTOSAVE_NAME).then(function(found){
+        return driveUpload(DRIVE_AUTOSAVE_NAME, blob, found ? found.id : null);
+      });
+    }).then(function(){
+      driveLastSig = sig;
+      driveLastSaveAt = new Date().toISOString();
+      syncDriveUI();
+    }, function(){
+      /* retried on the next beat; a lapsed token has
+         already flipped the view via driveFetch */
+    }).then(function(){ driveAutosaveBusy = false; });
+  }
+  setInterval(function(){ driveAutosaveTick(); }, 5000);
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden) driveAutosaveTick();
+  });
+  syncDriveUI();
 
   /* ---------- per-slider reset buttons ----------
      Every slider in 設定 carries a small round button beside
