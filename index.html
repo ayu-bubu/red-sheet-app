@@ -2617,7 +2617,7 @@
     <p class="autosave-time" id="menuAutosaveTime" hidden>
       <span id="menuAutosaveTimeText"></span>
     </p>
-    <p class="version-label" id="menuVersion">indev 2.5</p>
+    <p class="version-label" id="menuVersion">indev 2.7</p>
   </div>
 
   <div class="drawer-view" id="view-file" hidden>
@@ -3089,7 +3089,7 @@
   <div class="drawer-view" id="view-about" hidden>
   <section class="card" aria-label="バージョン情報">
     <h3>バージョン情報</h3>
-    <p class="about-version" id="aboutVersion">indev 2.5</p>
+    <p class="about-version" id="aboutVersion">indev 2.7</p>
   </section>
   <section class="card" aria-label="プライバシーについて">
     <h3>プライバシーについて</h3>
@@ -13671,6 +13671,7 @@
   var driveLibraryName = null;    // this work's library JSON name on Drive (e.g. 教科書_DegiAnkiConfig.json); edits sync back to this same file
   var driveLibrarySig = null;     // signature of the work last synced to driveLibraryName
   var driveLibraryBusy = false;
+  var driveLastSyncError = null;  // the last library sync's failure name ('drive-quota' when the Drive is full), so the callers' toasts can name it
 
   /* ----- file-name display / rename helpers -----
      The real file name always keeps its extension internally
@@ -14029,11 +14030,30 @@
   }
   /* resumable upload: one session-init request (create with
      the folder as parent, or PATCH against the existing id),
-     then the bytes themselves to the session URI — so files
-     of any size go up, not just ones under the simple-upload
-     limit. The session URI is itself the capability for the
-     PUT, so it carries no Authorization header. */
+     then the bytes themselves to the session URI in chunks,
+     as the resumable protocol allows — so files of any size
+     go up, not just ones under the simple-upload limit. Each
+     chunk carries its Content-Range; a 308 answer reports
+     through its Range header how many bytes the server
+     actually holds, and the upload resumes from exactly
+     there; a chunk request that dies on the network is
+     followed by a status query (an empty PUT whose
+     Content-Range asks for the session's total) that learns
+     that same offset before resuming, a few times over
+     before the upload is given up. The old one-shot PUT had
+     none of this: one dropped connection anywhere inside a
+     session JSON of tens of megabytes — a big textbook's
+     library file, on a phone connection — failed the whole
+     save on the spot, which is the 「ドライブへの保存に
+     失敗」 readers ran into. The session URI is itself the
+     capability for the data requests, so they carry no
+     Authorization header. A 403 whose body names the
+     storage quota is reported as 'drive-quota', so the
+     callers can say that instead of a bare failure. */
+  var DRIVE_UPLOAD_CHUNK = 8 * 1024 * 1024; // a whole multiple of the protocol's 256KiB chunk unit
+  var DRIVE_UPLOAD_MAX_RESUMES = 4;
   function driveUpload(name, blob, fileId){
+    blob = blob || new Blob([]);
     return driveEnsureFolder().then(function(folderId){
       var meta = fileId ? { name: name } : { name: name, parents: [folderId] };
       var url = DRIVE_UPLOAD_API + '/files' + (fileId ? '/' + encodeURIComponent(fileId) : '') + '?uploadType=resumable';
@@ -14041,18 +14061,94 @@
         method: fileId ? 'PATCH' : 'POST',
         headers: {
           'Content-Type': 'application/json; charset=UTF-8',
-          'X-Upload-Content-Type': (blob && blob.type) || 'application/octet-stream',
-          'X-Upload-Content-Length': String(blob ? blob.size : 0)
+          'X-Upload-Content-Type': blob.type || 'application/octet-stream',
+          'X-Upload-Content-Length': String(blob.size)
         },
         body: JSON.stringify(meta)
       }).then(function(r){
-        if(!r.ok) throw new Error('drive-upload-init');
+        if(!r.ok) return driveUploadFail(r, 'drive-upload-init');
         var loc = r.headers.get('Location');
         if(!loc) throw new Error('drive-upload-init');
-        return fetch(loc, { method: 'PUT', body: blob }).then(function(r2){
-          if(!r2.ok) throw new Error('drive-upload-body');
-          return r2.json().catch(function(){ return {}; });
-        });
+        return driveUploadChunks(loc, blob, 0, 0);
+      });
+    });
+  }
+  /* read a failed response's body once and throw the error
+     the status deserves: the storage quota gets its own
+     name, everything else the caller's step name */
+  function driveUploadFail(r, step){
+    return r.text().then(function(text){
+      if(r.status === 403 && /storageQuotaExceeded/i.test(text || '')) throw new Error('drive-quota');
+      throw new Error(step);
+    }, function(){ throw new Error(step); });
+  }
+  /* how many bytes the server already holds for a session,
+     from a response's Range header ("bytes=0-123" → 124);
+     no header means none of the upload has arrived */
+  function driveUploadHeld(r){
+    var range = r.headers.get('Range');
+    if(!range) return 0;
+    var m = /bytes=0-(\d+)/.exec(range);
+    return m ? Number(m[1]) + 1 : 0;
+  }
+  function driveUploadChunks(loc, blob, offset, failures){
+    var total = blob.size;
+    if(total === 0){
+      /* an empty file still needs its one (empty) PUT */
+      return fetch(loc, { method: 'PUT', body: blob }).then(function(r){
+        if(r.status === 200 || r.status === 201) return r.json().catch(function(){ return {}; });
+        return driveUploadFail(r, 'drive-upload-body');
+      });
+    }
+    var end = Math.min(total, offset + DRIVE_UPLOAD_CHUNK);
+    return fetch(loc, {
+      method: 'PUT',
+      headers: { 'Content-Range': 'bytes ' + offset + '-' + (end - 1) + '/' + total },
+      body: blob.slice(offset, end)
+    }).then(function(r){
+      if(r.status === 200 || r.status === 201){
+        return r.json().catch(function(){ return {}; });
+      }
+      if(r.status === 308){
+        /* the server holds only part of this chunk: its
+           Range is the ground truth for where to resume.
+           No progress at all counts as a failure and goes
+           through the (delayed) status query instead of
+           resending in a tight loop */
+        var held = driveUploadHeld(r);
+        if(held > offset) return driveUploadChunks(loc, blob, held, failures);
+        if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
+        return driveUploadResume(loc, blob, failures + 1);
+      }
+      if(r.status === 403) return driveUploadFail(r, 'drive-upload-body');
+      if(r.status >= 500 && failures < DRIVE_UPLOAD_MAX_RESUMES) return driveUploadResume(loc, blob, failures + 1);
+      throw new Error('drive-upload-body');
+    }, function(){
+      /* the request itself died — a dropped connection is
+         the usual case on a phone: ask the session where
+         it stands and pick up from there */
+      if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
+      return driveUploadResume(loc, blob, failures + 1);
+    });
+  }
+  /* the status query: an empty PUT whose Content-Range
+     asks for the session's total. A 308 answer carries the
+     held Range; a 200 / 201 means the upload had in fact
+     completed before the connection died */
+  function driveUploadResume(loc, blob, failures){
+    return new Promise(function(res){ setTimeout(res, 800); }).then(function(){
+      return fetch(loc, {
+        method: 'PUT',
+        headers: { 'Content-Range': 'bytes */' + blob.size },
+        body: ''
+      }).then(function(r){
+        if(r.status === 200 || r.status === 201) return r.json().catch(function(){ return {}; });
+        if(r.status === 308) return driveUploadChunks(loc, blob, driveUploadHeld(r), failures);
+        if(r.status === 403) return driveUploadFail(r, 'drive-upload-body');
+        throw new Error('drive-upload-body');
+      }, function(){
+        if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
+        return driveUploadResume(loc, blob, failures + 1);
       });
     });
   }
@@ -14103,7 +14199,9 @@
     if(!driveConnected() || !files || !files.length) return;
     driveLibrarySig = null;
     driveSyncLibrarySession(true).then(function(ok){
-      if(ok === false) toast('ドライブへの保存に失敗したファイルがありました。');
+      if(ok === false) toast(driveLastSyncError === 'drive-quota'
+        ? 'ドライブの空き容量が不足しているため、保存できませんでした。'
+        : 'ドライブへの保存に失敗したファイルがありました。');
     });
   }
   /* manual registration for the drive shelf: the button
@@ -14123,7 +14221,9 @@
     driveLibraryName = candidate;
     driveLibrarySig = null;
     driveSyncLibrarySession(true).then(function(ok){
-      toast(ok ? 'ドライブのライブラリに登録しました。' : '登録できませんでした。');
+      toast(ok ? 'ドライブのライブラリに登録しました。' : (driveLastSyncError === 'drive-quota'
+        ? 'ドライブの空き容量が不足しているため、登録できませんでした。'
+        : '登録できませんでした。'));
       if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
     });
   }
@@ -14151,6 +14251,7 @@
     try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
     if(sig && sig === driveLibrarySig) return Promise.resolve(true);
     driveLibraryBusy = true;
+    driveLastSyncError = null;
     var libName = driveLibraryName;
     return buildSessionJsonBlobShared().then(function(blob){
       return driveFindInFolder(libName).then(function(found){
@@ -14173,7 +14274,8 @@
     }).then(function(){
       driveRefreshLibrary();
       return true;
-    }, function(){
+    }, function(err){
+      driveLastSyncError = (err && err.message) || 'drive-sync';
       return false;
     }).then(function(result){
       driveLibraryBusy = false;
@@ -16491,9 +16593,11 @@
       }
       toast('Googleドライブに同期しました。');
       driveRefreshLibrary();
-    }, function(){
+    }, function(err){
       localDriveSyncBusy = false;
-      toast('同期できませんでした。通信状態を確認して、もう一度お試しください。');
+      toast(err && err.message === 'drive-quota'
+        ? 'ドライブの空き容量が不足しているため、同期できませんでした。'
+        : '同期できませんでした。通信状態を確認して、もう一度お試しください。');
     });
   }
   function localShelfCardEl(rec){
