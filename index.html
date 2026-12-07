@@ -1218,13 +1218,6 @@
   }
   .library-refresh:active{background:var(--panel-2)}
   .library-refresh[hidden]{display:none}
-  .library-close{
-    width:38px;height:38px;border:0;background:transparent;box-shadow:none;flex:none;
-    color:var(--ink);font-size:19px;font-weight:800;line-height:1;padding:0;
-    display:inline-flex;align-items:center;justify-content:center;
-  }
-  .library-close:active{color:var(--ink-2)}
-  .library-close[hidden]{display:none}
   /* 「自動で開く」 startup pending (see the head script):
      while the autosave check / restore is still in flight,
      the library page shows as a plain sheet of the app
@@ -2415,15 +2408,14 @@
      「デジ暗記」 name) on its left and a moon theme button
      on its right — the same light / dark toggle as the
      drawer's own moon button, kept in sync by applyTheme.
-     The page leaves the screen once a document actually
-     loads, once a saved file has been restored, or when
-     「サンプルで試す」 is tapped (see hideStartScreen); while
-     it is serving as the first screen its ✕ stays hidden —
-     there is no work screen behind it to go back to yet —
-     and closing a work session later returns here, to the
-     「開く」 tab. Opened from the menu mid-work instead, the
-     page starts on the Googleドライブ tab and its ✕ (and
-     Escape) simply close it back onto the work. -->
+     The page is the app's home screen: it has no close
+     button and no dismiss gesture at all — it leaves the
+     screen only once a document actually loads, once a
+     saved file has been restored, or when 「サンプルで試す」
+     is tapped (see hideStartScreen), and coming back from
+     a work session means returning here (from the menu's
+     「ライブラリ」 entry, which lands on the Googleドライブ
+     tab). -->
 <div class="library-page" id="libraryPage" role="dialog" aria-modal="true" aria-label="ライブラリ">
   <div class="library-head">
     <h2 class="library-brand" aria-label="デジ暗記">
@@ -2437,7 +2429,6 @@
     <button class="lib-settings-btn" type="button" id="libSettingsBtn" aria-label="設定を開く">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
     </button>
-    <button class="library-close" type="button" id="libraryCloseBtn" aria-label="ライブラリを閉じる" hidden>✕</button>
   </div>
   <div class="library-tabs" role="tablist" aria-label="ライブラリの棚">
     <button class="library-tab sel" type="button" id="libTabOpen" role="tab" aria-selected="true">開く</button>
@@ -2584,7 +2575,7 @@
   <div class="settings-head">
     <button class="drawer-back" type="button" id="settingsPageBack" aria-label="ライブラリに戻る">‹</button>
     <h2 class="settings-title">設定</h2>
-    <span class="settings-version" id="settingsPageVersion">indev 3.2</span>
+    <span class="settings-version" id="settingsPageVersion">indev 3.3</span>
   </div>
   <div class="settings-body" id="settingsPageBody"></div>
 </div>
@@ -2656,7 +2647,7 @@
     <p class="autosave-time" id="menuAutosaveTime" hidden>
       <span id="menuAutosaveTimeText"></span>
     </p>
-    <p class="version-label" id="menuVersion">indev 3.2</p>
+    <p class="version-label" id="menuVersion">indev 3.3</p>
   </div>
 
   <div class="drawer-view" id="view-file" hidden>
@@ -3128,7 +3119,7 @@
   <div class="drawer-view" id="view-about" hidden>
   <section class="card" aria-label="バージョン情報">
     <h3>バージョン情報</h3>
-    <p class="about-version" id="aboutVersion">indev 3.2</p>
+    <p class="about-version" id="aboutVersion">indev 3.3</p>
   </section>
   <section class="card" aria-label="プライバシーについて">
     <h3>プライバシーについて</h3>
@@ -8775,7 +8766,9 @@
       // the full-screen settings page sits above the
       // library page, so it closes back onto it first
       if(!document.getElementById('settingsPage').hidden){ closeSettingsPage(); return; }
-      if(!document.getElementById('libraryPage').hidden){ closeLibraryPage(); return; }
+      /* the library page is the home screen: Escape does
+         not dismiss it (there is no close concept) */
+      if(!document.getElementById('libraryPage').hidden) return;
       setDrawer(false); setPagesPanel(false);
     }
   });
@@ -10104,10 +10097,9 @@
   var startToInput = document.getElementById('startPdfTo');
   function hideStartScreen(){
     if(libraryPageEl) libraryPageEl.hidden = true;
-    /* a work session has begun: the library page stops being
-       the home screen, so from here on its ✕ closes it back
-       onto the work like any overlay (see libHomeMode in the
-       library section) */
+    /* a work session has begun: the library page (the home
+       screen) may now be left and re-entered around the
+       work (see libHomeMode in the library section) */
     libHomeMode = false;
     clearStartupAutoPending();
   }
@@ -13223,13 +13215,27 @@
         toast('保存ファイルの読み込みに失敗しました。');
       });
     };
-    /* replacing real work asks first; the untouched sample (no
-       marks, markers or strokes yet) loads straight away */
+    /* switching works no longer asks first: the current
+       work is autosaved (see autosaveBeforeSwitch) and the
+       chosen file then loads straight away — the untouched
+       sample (no marks, markers or strokes yet) has nothing
+       to save and loads at once. Only a FAILED autosave
+       stops the switch, and says so: proceeding would lose
+       the work on screen */
     var hasWork = !isSampleDoc() || pages.some(function(pg){
       return (pg.marks && pg.marks.length) || (pg.greens && pg.greens.length) || (pg.pens && pg.pens.length);
     });
     if(hasWork){
-      askYesNo('保存したファイルを開くと、今の作業は置き換わります。よろしいですか？', doLoad, { noText: 'キャンセル' });
+      /* the pre-switch save is async where the confirmation
+         dialog used to block input: a second tap landing
+         while it runs is ignored, so two loads never race */
+      if(loadSessionFile._switching) return;
+      loadSessionFile._switching = true;
+      autosaveBeforeSwitch().then(function(ok){
+        loadSessionFile._switching = false;
+        if(ok){ doLoad(); return; }
+        toast('自動保存に失敗したため、切り替えを中止しました。');
+      });
     } else {
       doLoad();
     }
@@ -13520,8 +13526,13 @@
       return (pg.marks && pg.marks.length) || (pg.greens && pg.greens.length) || (pg.pens && pg.pens.length);
     });
   }
-  function doAutosaveNow(){
-    if(!autosaveEnabled || !autosaveSupported || autosaveSaving) return Promise.resolve(false);
+  function doAutosaveNow(force){
+    /* force (the work-switch save, see autosaveBeforeSwitch)
+       runs even while the periodic autosave setting is off:
+       the setting governs the background beat, not the
+       save a switch performs so the work being left behind
+       is never lost */
+    if((!force && !autosaveEnabled) || !autosaveSupported || autosaveSaving) return Promise.resolve(false);
     if(!hasAutosavableWork()) return Promise.resolve(false);
     var built = null, sig = null;
     try{
@@ -13565,6 +13576,41 @@
     }).then(function(done){
       autosaveSaving = false;
       return done;
+    });
+  }
+  /* save the current work NOW, ahead of a work switch
+     (opening another work from the library, or returning
+     to the library): the switch flows run this instead of
+     asking 「今の作業は置き換わります」 — the work being
+     left is parked in the same autosave record the beat
+     maintains (the one 「前回の作業を再開する」 restores),
+     so nothing is lost by switching, and no confirmation
+     is needed. Resolves true when the work is safely
+     stored — including the nothing-to-save and
+     already-saved cases — and false only when the save
+     itself could not be made (no storage on this browser,
+     a source blob unreadable, the write refused), which
+     is the one case the callers report out loud. A save
+     the periodic beat already has in flight is waited out
+     first, so the state saved is the final one */
+  function autosaveBeforeSwitch(){
+    if(!hasAutosavableWork()) return Promise.resolve(true);
+    if(!autosaveSupported) return Promise.resolve(false);
+    return new Promise(function(resolve){
+      (function step(){
+        /* a save already in flight (the beat's, usually)
+           is waited out, then this switch's own save runs
+           on the settled state; the signature comparison
+           at the end is what counts as success — the stored
+           record matches the work on screen exactly */
+        if(autosaveSaving){ setTimeout(step, 120); return; }
+        doAutosaveNow(true).then(function(){
+          if(autosaveSaving){ setTimeout(step, 120); return; }
+          var sig = null;
+          try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
+          resolve(!!sig && sig === lastAutosaveSig);
+        }, function(){ resolve(false); });
+      })();
     });
   }
   /* the change watcher: rebuilding the signature is cheap
@@ -13803,6 +13849,47 @@
   var driveLibBusySince = 0;      // same, for the folder listing fetch (driveRefreshLibrary)
   var driveUploadProgressAt = 0;  // last time any upload chunk / status answer came back; a busy latch is only "stuck" once this also goes quiet
 
+  /* ----- what survives a reload / an app update -----
+     The access token itself is NEVER persisted (GIS issues
+     short-lived tokens; a stored one would be expired —
+     and a credential — by the time it was read back). What
+     IS kept, in localStorage beside the other browser-side
+     records, is the small state a cold start needs to
+     rebuild the connection without guessing:
+       linked:   this browser has completed a 連携 before,
+                 so a fresh page may try to re-acquire a
+                 token silently (see driveTrySilentReconnect)
+                 instead of stranding the reader at the
+                 連携 prompt after every reload / update;
+       folderId: the 「redsheet-web」 folder's id, so the
+                 folder is re-found by identity — verified
+                 once against the API — and never depends on
+                 a name search landing on the right folder
+                 (a search that comes back empty-handed on a
+                 cold start used to create a SECOND folder of
+                 the same name, after which the library
+                 silently showed only one folder's files).
+     Both are hints, not truth: the folder id is verified
+     before use and dropped when Drive says it is gone,
+     and the linked flag only ever triggers a silent token
+     request whose failure leaves the plain 連携 prompt. */
+  var DRIVE_STATE_KEY = 'redsheet-drive-v1';
+  function driveLoadPersisted(){
+    try{
+      var s = JSON.parse(localStorage.getItem(DRIVE_STATE_KEY) || 'null');
+      return (s && typeof s === 'object') ? s : {};
+    }catch(e){ return {}; }
+  }
+  function drivePersist(patch){
+    try{
+      var s = driveLoadPersisted();
+      Object.keys(patch).forEach(function(k){ s[k] = patch[k]; });
+      localStorage.setItem(DRIVE_STATE_KEY, JSON.stringify(s));
+    }catch(e){}
+  }
+  var driveFolderStoredId = driveLoadPersisted().folderId || null; // persisted folder id, not yet verified this session
+  var driveFolderVerified = false; // the stored id has been checked against the API (or replaced by a search result)
+
   /* ----- this device's cache of Drive files -----
      Files opened from the drive shelf are kept here
      (IndexedDB), keyed by their Drive file id and stamped
@@ -14012,6 +14099,10 @@
     driveToken = null;
     driveTokenExpiresAt = 0;
     driveFolderId = null;
+    /* the persisted folder id survives the expiry: after
+       the re-link it is verified and reused, instead of
+       the folder being re-searched from scratch */
+    driveFolderVerified = false;
     driveExpired = true;
     syncDriveUI();
   }
@@ -14099,6 +14190,10 @@
           var secs = resp.expires_in ? Number(resp.expires_in) : 3600;
           driveTokenExpiresAt = Date.now() + Math.max(60, secs - 60) * 1000;
           driveExpired = false;
+          /* remember that this browser links, so the next
+             cold start tries a silent re-acquisition before
+             asking for a tap (see driveTrySilentReconnect) */
+          drivePersist({ linked: true });
           syncDriveUI();
           if(silent){ settleDriveRefreshWaiters(true); return; }
           toast('Googleドライブと連携しました。');
@@ -14158,6 +14253,12 @@
     driveToken = null;
     driveTokenExpiresAt = 0;
     driveFolderId = null;
+    /* forget the persisted cold-start state too: a browser
+       the reader deliberately unlinked must not silently
+       re-link itself on the next load */
+    driveFolderStoredId = null;
+    driveFolderVerified = false;
+    drivePersist({ linked: false, folderId: null });
     driveExpired = false;
     driveLastSig = null;
     if(tok && driveGisReady() && google.accounts.oauth2.revoke){
@@ -14214,6 +14315,46 @@
         catch(e){ driveSilentRefresh = false; finish(false); }
       });
     });
+  }
+  /* ----- silent re-link on a cold start -----
+     The token lives in memory only, so EVERY page load —
+     a reload, and every app update (a new version is a
+     fresh page) — used to start unlinked, and the reader
+     had to tap 連携 and clear the GIS popup before a
+     single drive file would open; on the browsers where
+     that popup flow is unreliable the shelf simply read
+     as broken after each update. When this browser has
+     linked before (the persisted flag — never the token),
+     a fresh page instead asks GIS for a token silently,
+     the same prompt:'' issue the 401 recovery runs: while
+     the Google session is alive and consent stands, the
+     token lands with no UI at all and the shelf just
+     works. A failed attempt changes nothing visible — the
+     ordinary 連携 prompt stays — and attempts are kept
+     sparse (one in flight, a short cooldown) so opening
+     and closing the shelf never hammers GIS. On success
+     the follow-ups mirror a manual 連携's: the folder is
+     ensured (from the persisted id), the listing fetched,
+     the autosave beat kicked */
+  var driveSilentTrying = false;
+  var driveSilentTriedAt = 0;
+  function driveTrySilentReconnect(){
+    if(driveConnected() || driveSilentTrying) return;
+    if(!driveLoadPersisted().linked) return;
+    var now = Date.now();
+    if(now - driveSilentTriedAt < 20000) return;
+    driveSilentTrying = true;
+    driveSilentTriedAt = now;
+    driveRefreshTokenSilent().then(function(ok){
+      driveSilentTrying = false;
+      if(!ok) return;
+      syncDriveUI();
+      driveEnsureFolder().then(function(){
+        driveRefreshLibrary();
+        driveAutosaveTick();
+        if(typeof flushPendingLocalDriveSync === 'function') flushPendingLocalDriveSync();
+      }, function(){});
+    }, function(){ driveSilentTrying = false; });
   }
 
   /* ----- Drive API plumbing ----- */
@@ -14330,21 +14471,69 @@
       }, function(){ throw new Error('drive-http-' + r.status); });
     });
   }
-  /* the 「redsheet-web」 folder: found by name among the files
-     this app may see (drive.file keeps that list to the
-     app's own), created at the drive root on first use */
+  /* the 「redsheet-web」 folder: on a cold start the
+     persisted id is tried first and verified with one
+     metadata read (it must still exist, be untrashed and
+     be the folder) — only when Drive says it is gone (or
+     it fails verification) does the by-name search below
+     run, and only when the search finds nothing is a
+     folder created at the drive root. Every id resolved
+     here is persisted again, so the NEXT cold start (a
+     reload, an app update) starts from the verified id
+     instead of re-deriving it */
   function driveEnsureFolder(){
+    if(driveFolderId) return Promise.resolve(driveFolderId);
+    if(driveFolderStoredId && !driveFolderVerified){
+      var sid = driveFolderStoredId;
+      driveFolderVerified = true;
+      return driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(sid) + '?fields=' + encodeURIComponent('id,name,mimeType,trashed')).then(function(m){
+        if(m && m.id && !m.trashed && m.mimeType === 'application/vnd.google-apps.folder'){
+          driveFolderId = m.id;
+          return driveFolderId;
+        }
+        /* the stored folder is gone (trashed, or no longer
+           a folder): forget it and fall back to the search */
+        driveFolderStoredId = null;
+        drivePersist({ folderId: null });
+        return driveFindFolderByName();
+      }, function(err){
+        /* a 404 is Drive saying the id names nothing: the
+           stored id is dropped for good. Any other failure
+           (a network wobble) keeps it for the next cold
+           start — the search below still answers this one */
+        if(err && err.message === 'drive-http-404'){
+          driveFolderStoredId = null;
+          drivePersist({ folderId: null });
+        }
+        return driveFindFolderByName();
+      });
+    }
+    return driveFindFolderByName();
+  }
+  /* found by name among the files this app may see
+     (drive.file keeps that list to the app's own), created
+     at the drive root on first use */
+  function driveFindFolderByName(){
     if(driveFolderId) return Promise.resolve(driveFolderId);
     var q = "name = '" + DRIVE_FOLDER_NAME + "' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
     return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) + '&fields=' + encodeURIComponent('files(id,name)')).then(function(data){
       var files = (data && data.files) || [];
-      if(files.length){ driveFolderId = files[0].id; return driveFolderId; }
+      if(files.length){
+        driveFolderId = files[0].id;
+        driveFolderStoredId = driveFolderId;
+        driveFolderVerified = true;
+        drivePersist({ folderId: driveFolderId });
+        return driveFolderId;
+      }
       return driveApiJson(DRIVE_API + '/files', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
         body: JSON.stringify({ name: DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' })
       }).then(function(created){
         driveFolderId = created.id;
+        driveFolderStoredId = driveFolderId;
+        driveFolderVerified = true;
+        drivePersist({ folderId: driveFolderId });
         return driveFolderId;
       });
     });
@@ -15168,10 +15357,28 @@
     driveLibBusySince = Date.now();
     driveEnsureFolder().then(function(folderId){
       var q = "'" + folderId + "' in parents and trashed = false";
-      var fields = 'files(id,name,mimeType,size,modifiedTime,thumbnailLink)';
-      return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) +
-        '&orderBy=' + encodeURIComponent('modifiedTime desc') +
-        '&fields=' + encodeURIComponent(fields));
+      var fields = 'files(id,name,mimeType,size,modifiedTime,thumbnailLink),nextPageToken';
+      /* the whole folder, not the API's default first
+         page: the default page size (100) silently cut
+         the shelf off at 100 files — and every work is
+         THREE folder files (JSON, body, cover), so a
+         reader with a few dozen works lost the older ones
+         from the shelf while they sat in the folder. The
+         largest page is asked for and any nextPageToken
+         is followed to the end */
+      var acc = [];
+      var fetchPage = function(pageToken){
+        return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) +
+          '&orderBy=' + encodeURIComponent('modifiedTime desc') +
+          '&pageSize=1000' +
+          (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '') +
+          '&fields=' + encodeURIComponent(fields)).then(function(data){
+          ((data && data.files) || []).forEach(function(f){ acc.push(f); });
+          if(data && data.nextPageToken) return fetchPage(data.nextPageToken);
+          return { files: acc };
+        });
+      };
+      return fetchPage(null);
     }).then(function(data){
       driveLibBusy = false;
       driveLibBusySince = 0;
@@ -15286,7 +15493,16 @@
      spent its silent token refresh by then. */
   function driveDownloadForOpen(f, attempt, onProgress){
     return driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id) + '?alt=media', { timeout: 120000 }).then(function(r){
-      if(!r.ok) throw new Error('drive-download');
+      if(!r.ok){
+        /* the status rides along: a 404 means the id itself
+           is stale (the file was re-uploaded under a fresh
+           id), which the caller can heal by re-resolving
+           the name — a bare failure could not tell it apart
+           from a server error */
+        var derr = new Error('drive-download');
+        derr.driveStatus = r.status;
+        throw derr;
+      }
       var len = parseInt(r.headers.get('Content-Length') || '', 10);
       var encoded = !!r.headers.get('Content-Encoding');
       var bodyP = encoded
@@ -15332,33 +15548,60 @@
        anyway — the same-name update cannot duplicate) */
     setTimeout(function(){ driveSuppressUpload = false; }, 5 * 60 * 1000);
     toast('ドライブから読み込んでいます…');
-    driveCacheLookupFile(f).then(function(cached){
-      if(cached) return cached;
-      var lastKey = -1;
-      return driveDownloadForOpen(f, 0, function(received, total){
-        var key, msg;
-        if(total && total > 0){
-          key = Math.floor(received / total * 100);
-          if(key === lastKey) return;
-          msg = 'ドライブから読み込んでいます…（' + key + '%）';
-        } else {
-          key = Math.floor(received / 524288);
-          if(key === lastKey) return;
-          msg = 'ドライブから読み込んでいます…（' + (received / 1048576).toFixed(1) + ' MB）';
-        }
-        lastKey = key;
-        toast(msg);
+    /* one open attempt against a listing entry. The entry's
+       id comes from the shelf's listing, which can be older
+       than the folder: an item re-uploaded since (a sync
+       from another device that replaced it) sits under a
+       FRESH id, and the recorded one answers 404 forever —
+       the open then re-resolves the item by NAME in the
+       folder (the route the body resolution already takes)
+       and retries once against the live entry, refreshing
+       the cached listing's entry so the shelf agrees */
+    var attemptOpen = function(entry, retried){
+      return driveCacheLookupFile(entry).then(function(cached){
+        if(cached) return cached;
+        var lastKey = -1;
+        return driveDownloadForOpen(entry, 0, function(received, total){
+          var key, msg;
+          if(total && total > 0){
+            key = Math.floor(received / total * 100);
+            if(key === lastKey) return;
+            msg = 'ドライブから読み込んでいます…（' + key + '%）';
+          } else {
+            key = Math.floor(received / 524288);
+            if(key === lastKey) return;
+            msg = 'ドライブから読み込んでいます…（' + (received / 1048576).toFixed(1) + ' MB）';
+          }
+          lastKey = key;
+          toast(msg);
+        }).then(function(blob){
+          driveCacheStoreFile(entry, blob);
+          return blob;
+        });
       }).then(function(blob){
-        driveCacheStoreFile(f, blob);
-        return blob;
+        var file = new File([blob], entry.name || 'drive-file', { type: entry.mimeType || blob.type || '' });
+        setDrawer(false);
+        closeLibraryPage();
+        if(/\.json$/i.test(file.name)) loadSessionFile(file);
+        else handleFiles([file], 'replace');
+      }, function(err){
+        if(!retried && err && err.driveStatus === 404 && entry.name && driveConnected()){
+          return driveFindInFolder(entry.name).then(function(found){
+            if(found && found.id){
+              if(driveLibCache){
+                for(var i = 0; i < driveLibCache.length; i++){
+                  if(driveLibCache[i].id === entry.id){ driveLibCache[i] = found; break; }
+                }
+              }
+              return attemptOpen(found, true);
+            }
+            throw err;
+          }, function(){ throw err; });
+        }
+        throw err;
       });
-    }).then(function(blob){
-      var file = new File([blob], f.name || 'drive-file', { type: f.mimeType || blob.type || '' });
-      setDrawer(false);
-      closeLibraryPage();
-      if(/\.json$/i.test(file.name)) loadSessionFile(file);
-      else handleFiles([file], 'replace');
-    }, function(err){
+    };
+    attemptOpen(f, false).then(function(){}, function(err){
       driveSuppressUpload = false;
       if(err && err.message === 'drive-auth') toast('連携の有効期限が切れました。もう一度連携してください。');
       else toast('ドライブから開けませんでした。');
@@ -16026,17 +16269,19 @@
      (the old start card's contents), with the Googleドライブ
      and この端末 shelves on the tabs to its right.
 
-     While no work session has begun yet the page is the
-     home screen (libHomeMode): its ✕ is hidden and
-     closeLibraryPage refuses to dismiss it — there is no
-     work screen behind it to go back to. hideStartScreen
-     ends home mode the moment a document loads / a session
-     is restored / the sample is chosen; from then on the
-     page is an overlay over the work, opened from the
-     menu's 「ライブラリ」 entry (which lands on the
-     Googleドライブ tab) and closed back onto the work with
-     its ✕ or Escape. Returning from a closed work session
-     means coming back to this page on the 「開く」 tab.
+     The page is the app's home screen in every state:
+     there is no close button and no dismiss gesture —
+     closeLibraryPage (the internal helper the open flows
+     use to leave the page for a work) refuses to dismiss
+     it while no work session has begun yet (libHomeMode),
+     because there is no work screen behind it to go back
+     to. hideStartScreen ends home mode the moment a
+     document loads / a session is restored / the sample
+     is chosen; from then on the page is re-entered from
+     the menu's 「ライブラリ」 entry (which lands on the
+     Googleドライブ tab) and left again only by opening a
+     work. Returning from a work session means coming
+     back to this page on the 「開く」 tab.
 
      Googleドライブ shelf: the listing driveRefreshLibrary
      fetches (see renderDriveShelf, called from
@@ -16085,12 +16330,27 @@
     document.getElementById('libraryPage').hidden = false;
     syncLibraryTabs();
     refreshLibraryShelf(false);
+    /* coming back to the library mid-work parks the current
+       work in the autosave first (the same save a work
+       switch runs — see autosaveBeforeSwitch), so the work
+       is never left unsaved behind the home screen. It runs
+       alongside the page opening (the page itself never
+       waits on it) and stays silent unless the save fails */
+    if(!libHomeMode && hasAutosavableWork()){
+      autosaveBeforeSwitch().then(function(ok){
+        if(!ok) toast('自動保存に失敗しました。');
+      });
+    }
   }
   function closeLibraryPage(){
-    /* in home mode the page IS the screen the app starts
-       on: closing it would leave the untouched sample stage
-       with no way back, so the close is refused (its ✕ is
-       hidden then anyway) */
+    /* an internal transition helper for the open flows
+       only — the page is the home screen and has no
+       reader-facing close. In home mode the page IS the
+       screen the app starts on: dismissing it would leave
+       the untouched sample stage with no way back, so the
+       transition is refused and the open flow's own
+       hideStartScreen does the leaving once the work has
+       actually loaded */
     if(libHomeMode) return;
     closeAllLibMenus();
     document.getElementById('libraryPage').hidden = true;
@@ -16113,14 +16373,11 @@
     document.getElementById('libLocalPanel').hidden = libCurrentTab !== 'local';
     syncLibChrome();
   }
-  /* the header's two buttons follow the page's role: the ✕
-     exists only once a work session is under way (in home
-     mode there is nothing behind the page to close back
-     to), and 更新 exists only on the two shelves (the
-     「開く」 tab has nothing to re-fetch) */
+  /* the header's 更新 button exists only on the two
+     shelves (the 「開く」 tab has nothing to re-fetch).
+     The page itself is the home screen and carries no
+     close button: it is left only by opening a work */
   function syncLibChrome(){
-    var cb = document.getElementById('libraryCloseBtn');
-    if(cb) cb.hidden = libHomeMode;
     var rb = document.getElementById('libraryRefreshBtn');
     if(rb) rb.hidden = libCurrentTab === 'open';
   }
@@ -16132,6 +16389,11 @@
     }
     if(libCurrentTab === 'drive'){
       syncLibDriveNote();
+      /* unlinked on a browser that has linked before: one
+         silent re-acquisition attempt (throttled inside),
+         so arriving at the shelf can restore the connection
+         without the 連携 tap */
+      if(!driveConnected()) driveTrySilentReconnect();
       if(driveConnected() && (force || !driveLibCache)){
         var st = document.getElementById('libDriveStatus');
         if(st && !document.getElementById('libDriveGrid').firstChild) st.textContent = '読み込んでいます…';
@@ -16179,7 +16441,6 @@
         : 'まだファイルがありません。PDFや画像を開くと、ここに自動で保存されます。';
     }
   }
-  document.getElementById('libraryCloseBtn').addEventListener('click', closeLibraryPage);
   /* the 更新 buttons sit at the right end of each shelf's
      「全○件」 row (see the markup): one per shelf, and a tap
      re-fetches the shelf currently on show */
@@ -18512,6 +18773,11 @@
   applyPresetOnStartup();
   applyZoom();
   checkAutosaveOnStartup();
+  /* a browser that has linked before re-acquires its
+     drive token silently, so the drive shelf is usable
+     straight after a reload / app update (see
+     driveTrySilentReconnect) */
+  driveTrySilentReconnect();
 })();
 </script>
 </body>
