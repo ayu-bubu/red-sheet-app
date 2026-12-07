@@ -2617,7 +2617,7 @@
     <p class="autosave-time" id="menuAutosaveTime" hidden>
       <span id="menuAutosaveTimeText"></span>
     </p>
-    <p class="version-label" id="menuVersion">indev 3.0</p>
+    <p class="version-label" id="menuVersion">indev 3.1</p>
   </div>
 
   <div class="drawer-view" id="view-file" hidden>
@@ -3089,7 +3089,7 @@
   <div class="drawer-view" id="view-about" hidden>
   <section class="card" aria-label="バージョン情報">
     <h3>バージョン情報</h3>
-    <p class="about-version" id="aboutVersion">indev 3.0</p>
+    <p class="about-version" id="aboutVersion">indev 3.1</p>
   </section>
   <section class="card" aria-label="プライバシーについて">
     <h3>プライバシーについて</h3>
@@ -15164,23 +15164,119 @@
     });
     return chain.then(function(){ return data; });
   }
+  /* download one body by its Drive file id, verify the
+     bytes against the size the session JSON recorded for
+     it (driveSize — the size of the exact blob that was
+     uploaded for this reference), and seed the device
+     cache with the result. A download that lands at a
+     different size is NOT the body this JSON points at
+     (a short / wrong read), so it is rejected here —
+     as 'drive-truncated' — instead of being handed to
+     the restore, where it used to surface deep inside
+     pdf.js / the image decoder as a bare
+     「保存ファイルの読み込みに失敗しました」 */
+  function driveDownloadBodyById(id, fe, meta, onProgress){
+    return driveDownloadForOpen({ id: id, name: fe.driveName || fe.name || '' }, 0, onProgress).then(function(blob){
+      if(fe.driveSize != null && Number(fe.driveSize) > 0 && blob.size !== Number(fe.driveSize)){
+        throw new Error('drive-truncated');
+      }
+      if(id){
+        driveBodyIdSet[id] = true;
+        driveCachePut({ driveId: id, name: fe.driveName || fe.name || '', size: String(blob.size), modifiedTime: meta ? (meta.modifiedTime || null) : null, blob: blob, isBody: true, cachedAt: Date.now() });
+      }
+      return blob;
+    });
+  }
+  /* resolve a body by NAME inside the app folder when
+     the id recorded in the session JSON no longer
+     resolves: a body file can outlive the id the JSON
+     captured for it — the file may have been re-uploaded
+     under a fresh id by a later sync (a same-name body
+     replaced from another session / device, an upload
+     whose completion record never carried the id back),
+     leaving the recorded id pointing at a file that
+     answers 404 while the body itself still sits in the
+     folder under its recorded name. The JSON carries the
+     body's name and size precisely so this second route
+     exists: candidates are the stored driveName, the
+     entry's plain name, and the size-suffixed alt name
+     the upload side derives for a same-name collision
+     (driveBodyAltName) — and a candidate is accepted
+     only when the file found under it has exactly the
+     recorded size, so a different book that merely
+     shares the name is never picked up by mistake. A
+     hit re-points the entry at the live id, so the rest
+     of the open (and the cache) uses the resolved file */
+  function driveResolveBodyByName(fe, onProgress){
+    if(!driveConnected()) return Promise.reject(new Error('session-body'));
+    var candidates = [];
+    [fe.driveName, fe.name].forEach(function(n){
+      if(n && candidates.indexOf(n) < 0) candidates.push(n);
+    });
+    if(fe.name && fe.driveSize != null && Number(fe.driveSize) > 0){
+      var alt = driveBodyAltName(fe.name, Number(fe.driveSize));
+      if(candidates.indexOf(alt) < 0) candidates.push(alt);
+    }
+    var chain = Promise.reject(new Error('session-body'));
+    candidates.forEach(function(cand){
+      chain = chain.then(null, function(err){
+        if(err && err.message === 'drive-auth') throw err;
+        return driveFindInFolder(cand).then(function(found){
+          if(!found || !found.id) throw new Error('session-body');
+          if(fe.driveSize != null && Number(fe.driveSize) > 0 &&
+             found.size != null && found.size !== '' && Number(found.size) !== Number(fe.driveSize)){
+            throw new Error('session-body');
+          }
+          return driveDownloadBodyById(found.id, fe, found, onProgress).then(function(blob){
+            fe.driveId = found.id;
+            fe.driveName = cand;
+            return blob;
+          });
+        });
+      });
+    });
+    return chain;
+  }
   function driveFetchBodyFile(fe, onProgress){
     if(fe.driveId) driveBodyIdSet[fe.driveId] = true;
     var metaP = driveConnected()
       ? driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(fe.driveId) + '?fields=' + encodeURIComponent('size,modifiedTime')).then(function(m){ return m; }, function(){ return null; })
       : Promise.resolve(null);
     return metaP.then(function(meta){
-      return driveCacheGet(fe.driveId).then(function(rec){
+      return driveCacheGet(fe.driveId).then(function(rec){ return rec; }, function(){ return null; }).then(function(rec){
         if(rec && rec.blob){
           if(meta && String(rec.size) === String(meta.size) && rec.modifiedTime === meta.modifiedTime) return rec.blob;
           if(!meta && fe.driveSize != null && Number(rec.size) === Number(fe.driveSize)) return rec.blob;
         }
-        return driveDownloadForOpen({ id: fe.driveId, name: fe.driveName || fe.name || '' }, 0, onProgress).then(function(blob){
-          driveCachePut({ driveId: fe.driveId, name: fe.driveName || fe.name || '', size: String(blob.size), modifiedTime: meta ? (meta.modifiedTime || null) : null, blob: blob, isBody: true, cachedAt: Date.now() });
-          return blob;
+        /* the recorded id is the primary route, but it is
+           no longer the ONLY one: when the download by id
+           fails — the id no longer resolving after the
+           token was re-issued, a 404 / 5xx / short read on
+           the post-reconnect path — the open used to die
+           here even though this device, or the folder
+           itself, still held the body. Two fallbacks run
+           before the open is given up: the device cache
+           again, this time checked against the size the
+           JSON itself recorded (a cache entry seeded at
+           upload time can carry a missing / stale
+           modifiedTime — the upload-verify read that
+           supplies it is best-effort — which failed the
+           strict modifiedTime comparison above forever,
+           even with the exact bytes on hand), and then
+           resolution by name in the folder. Only when
+           every route fails does the open reject, and it
+           rejects as 'session-body' — the failure the
+           caller has a specific message for — instead of
+           leaking a raw download error into the generic
+           「保存ファイルの読み込みに失敗しました」 */
+        return driveDownloadBodyById(fe.driveId, fe, meta, onProgress).then(null, function(err){
+          if(err && err.message === 'drive-auth') throw err;
+          if(rec && rec.blob && fe.driveSize != null && Number(rec.size) === Number(fe.driveSize)) return rec.blob;
+          return driveResolveBodyByName(fe, onProgress).then(null, function(err2){
+            if(err2 && err2.message === 'drive-auth') throw err2;
+            throw new Error('session-body');
+          });
         });
-      }, function(){
-        return driveDownloadForOpen({ id: fe.driveId, name: fe.driveName || fe.name || '' }, 0, onProgress);
       });
     });
   }
