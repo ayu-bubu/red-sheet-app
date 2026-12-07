@@ -1492,6 +1492,7 @@
     border-bottom:1px solid var(--line);
   }
   .settings-title{font-size:16px;font-weight:800;margin:0;flex:1}
+  .settings-version{font-size:12px;font-weight:700;color:var(--ink-2);letter-spacing:.03em;flex:none}
   .settings-body{
     flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;
     padding:6px 14px calc(22px + env(safe-area-inset-bottom));
@@ -1638,6 +1639,43 @@
     max-width:88vw;text-align:center;
   }
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  /* ---------- work-in-progress popup ----------
+     A small pill at the bottom of the screen while a
+     save / sync / delete is running: a spinning ring,
+     the current stage (which file, which step) and,
+     while bytes are moving, the upload percentage with
+     a thin bar. It exists so a long Drive operation
+     never reads as frozen — the reader can see it is
+     alive, and how far along it is. Shown only for
+     operations the reader started or is waiting on
+     (registrations, manual syncs, deletes); the silent
+     autosave beat does not raise it. */
+  .work-pop{
+    position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);
+    display:flex;align-items:center;gap:10px;
+    background:var(--ink);color:var(--bg);
+    padding:10px 16px 12px;border-radius:16px;z-index:65;
+    max-width:88vw;min-width:min(300px,88vw);
+    box-shadow:0 8px 28px rgba(10,6,18,.35);
+  }
+  .work-pop[hidden]{display:none}
+  .work-pop-spin{
+    flex:none;width:20px;height:20px;border-radius:50%;
+    border:3px solid rgba(128,128,128,.45);border-top-color:var(--bg);
+    animation:work-pop-rot .8s linear infinite;
+  }
+  @keyframes work-pop-rot{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion: reduce){
+    .work-pop-spin{animation-duration:2.4s}
+  }
+  .work-pop-text{flex:1;min-width:0}
+  .work-pop-main{font-size:13.5px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+  .work-pop-sub{font-size:12px;font-weight:600;opacity:.75;line-height:1.35;margin-top:1px;overflow-wrap:anywhere}
+  .work-pop-sub:empty{display:none}
+  .work-pop-bar{height:4px;border-radius:99px;background:rgba(128,128,128,.4);margin-top:7px;overflow:hidden}
+  .work-pop-bar[hidden]{display:none}
+  .work-pop-bar i{display:block;height:100%;width:0;background:var(--bg);border-radius:99px;transition:width .2s ease}
 
   /* ---------- export result panel ----------
      Shown after a PDF / image has been generated. Saving from
@@ -2546,6 +2584,7 @@
   <div class="settings-head">
     <button class="drawer-back" type="button" id="settingsPageBack" aria-label="ライブラリに戻る">‹</button>
     <h2 class="settings-title">設定</h2>
+    <span class="settings-version" id="settingsPageVersion">indev 3.2</span>
   </div>
   <div class="settings-body" id="settingsPageBody"></div>
 </div>
@@ -2617,7 +2656,7 @@
     <p class="autosave-time" id="menuAutosaveTime" hidden>
       <span id="menuAutosaveTimeText"></span>
     </p>
-    <p class="version-label" id="menuVersion">indev 3.1</p>
+    <p class="version-label" id="menuVersion">indev 3.2</p>
   </div>
 
   <div class="drawer-view" id="view-file" hidden>
@@ -3089,7 +3128,7 @@
   <div class="drawer-view" id="view-about" hidden>
   <section class="card" aria-label="バージョン情報">
     <h3>バージョン情報</h3>
-    <p class="about-version" id="aboutVersion">indev 3.1</p>
+    <p class="about-version" id="aboutVersion">indev 3.2</p>
   </section>
   <section class="card" aria-label="プライバシーについて">
     <h3>プライバシーについて</h3>
@@ -3250,6 +3289,14 @@
 </div>
 
 <div class="toast" id="toast" role="status"></div>
+<div class="work-pop" id="workPop" role="status" aria-live="polite" hidden>
+  <span class="work-pop-spin" aria-hidden="true"></span>
+  <div class="work-pop-text">
+    <div class="work-pop-main" id="workPopMain"></div>
+    <div class="work-pop-sub" id="workPopSub"></div>
+    <div class="work-pop-bar" id="workPopBarWrap" hidden><i id="workPopBar"></i></div>
+  </div>
+</div>
 
 <script>
 (function(){
@@ -3332,6 +3379,58 @@
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function(){ toastEl.classList.remove('show'); }, 2600);
+  }
+
+  /* ----- work-in-progress popup -----
+     The bottom pill (spinner + stage + upload %) shown
+     while a reader-facing save / sync / delete runs, so
+     a slow Drive operation is visibly alive and its
+     progress can be followed instead of guessed at.
+     Reference-counted: overlapping operations share the
+     one pill, and it hides when the last one ends. The
+     stage setters are no-ops while nothing is shown, so
+     background work (the autosave beat) can flow through
+     the same code paths without raising it. */
+  var workPopEl = document.getElementById('workPop');
+  var workPopMainEl = document.getElementById('workPopMain');
+  var workPopSubEl = document.getElementById('workPopSub');
+  var workPopBarWrapEl = document.getElementById('workPopBarWrap');
+  var workPopBarEl = document.getElementById('workPopBar');
+  var workPopCount = 0;
+  function workPopBegin(main){
+    workPopCount++;
+    if(workPopCount === 1){
+      workPopMainEl.textContent = main || '処理しています';
+      workPopSubEl.textContent = '';
+      workPopBarWrapEl.hidden = true;
+      workPopBarEl.style.width = '0%';
+      workPopEl.hidden = false;
+    } else if(main){
+      workPopMainEl.textContent = main;
+    }
+  }
+  function workPopStage(main, sub){
+    if(workPopCount <= 0) return;
+    if(main != null) workPopMainEl.textContent = main;
+    if(sub != null) workPopSubEl.textContent = sub;
+  }
+  function workPopProgress(sent, total){
+    if(workPopCount <= 0) return;
+    if(total && total > 0){
+      var pct = Math.max(0, Math.min(100, Math.floor(sent / total * 100)));
+      workPopBarWrapEl.hidden = false;
+      workPopBarEl.style.width = pct + '%';
+      workPopSubEl.textContent = 'アップロード中：' + pct + '%（' + fmtFileSize(sent) + ' / ' + fmtFileSize(total) + '）';
+    } else {
+      workPopBarWrapEl.hidden = true;
+    }
+  }
+  function workPopEnd(){
+    if(workPopCount > 0) workPopCount--;
+    if(workPopCount <= 0){
+      workPopCount = 0;
+      workPopEl.hidden = true;
+    }
   }
 
   /* ---------- document state ---------- */
@@ -14107,7 +14206,7 @@
          token actually CHANGED: settling true on the stale
          token just spends the caller's one retry on a
          second, guaranteed 401 */
-      setTimeout(function(){ finish(!!driveToken && driveToken !== before); }, 15000);
+      setTimeout(function(){ finish(!!driveToken && driveToken !== before); }, 8000);
       driveWaitForGis(8).then(function(ok){
         if(!ok || !driveEnsureTokenClient()){ finish(false); return; }
         driveSilentRefresh = true;
@@ -14301,10 +14400,10 @@
      Authorization header. A 403 whose body names the
      storage quota is reported as 'drive-quota', so the
      callers can say that instead of a bare failure. */
-  var DRIVE_UPLOAD_CHUNK = 8 * 1024 * 1024; // a whole multiple of the protocol's 256KiB chunk unit
+  var DRIVE_UPLOAD_CHUNK = 4 * 1024 * 1024; // a whole multiple of the protocol's 256KiB chunk unit
   var DRIVE_UPLOAD_MAX_RESUMES = 6;
   var DRIVE_INIT_MAX_RETRIES = 3;          // session-init retries on 5xx / network failure, with backoff
-  var DRIVE_UPLOAD_CHUNK_TIMEOUT = 180000; // one chunk PUT may take this long before it counts as stalled and the resume path takes over
+  var DRIVE_UPLOAD_CHUNK_TIMEOUT = 60000;  // one chunk PUT may take this long before it counts as stalled and the resume path takes over (was 180s: a single silently-stalled PUT — a 6.5KB file is ONE chunk — held the sync and every latch behind it for up to three minutes, which read as a hang; 4MB in 60s still leaves room for a ~0.5Mbps uplink)
   var DRIVE_UPLOAD_QUERY_TIMEOUT = 30000;  // the session status query
   /* waits between retries of a struggling Drive call:
      0.8s, doubling to a 30s cap. A 503 is Google asking
@@ -14335,21 +14434,45 @@
      every later save and 同期 tap for the rest of the
      session (the flags used to reset only when their
      promise settled, and a stalled fetch never settles) */
-  var DRIVE_BUSY_STUCK_MS = 5 * 60 * 1000;
+  var DRIVE_BUSY_STUCK_MS = 90 * 1000;
   function driveBusyStuck(since){
     if(!since) return false;
     return (Date.now() - Math.max(since, driveUploadProgressAt)) > DRIVE_BUSY_STUCK_MS;
+  }
+  /* the upload currently moving bytes, for the progress
+     popup: uploads are serialised by the sync latches, so
+     one tracker suffices. The chunk engine reports the
+     server-held / sent count through driveNoteUploadProgress
+     and the visible operation that owns the upload turns
+     it into the popup's percentage (see workPopProgress) */
+  var driveCurUploadName = null;
+  var driveCurUploadTotal = 0;
+  var driveUploadHook = null; // function(sent, total, name) while a reader-facing operation runs
+  function driveNoteUploadProgress(sent){
+    if(driveUploadHook && driveCurUploadTotal > 0){
+      try{ driveUploadHook(sent, driveCurUploadTotal, driveCurUploadName); }catch(e){}
+    }
   }
   function driveUpload(name, blob, fileId){
     blob = blob || new Blob([]);
     return driveEnsureFolder().then(function(folderId){
       var meta = fileId ? { name: name } : { name: name, parents: [folderId] };
       var url = DRIVE_UPLOAD_API + '/files' + (fileId ? '/' + encodeURIComponent(fileId) : '') + '?uploadType=resumable';
+      driveCurUploadName = name;
+      driveCurUploadTotal = blob.size;
       return driveUploadStart(url, fileId ? 'PATCH' : 'POST', meta, blob, 0).then(function(loc){
         driveUploadProgressAt = Date.now();
         return driveUploadChunks(loc, blob, 0, 0, 0);
       }).then(function(created){
         return driveVerifyUpload(name, blob, fileId, created);
+      }).then(function(res){
+        driveCurUploadName = null;
+        driveCurUploadTotal = 0;
+        return res;
+      }, function(err){
+        driveCurUploadName = null;
+        driveCurUploadTotal = 0;
+        throw err;
       });
     });
   }
@@ -14362,7 +14485,7 @@
   function driveUploadStart(url, method, meta, blob, attempt){
     return driveFetch(url, {
       method: method,
-      timeout: 60000,
+      timeout: 30000,
       headers: {
         'Content-Type': 'application/json; charset=UTF-8',
         'X-Upload-Content-Type': blob.type || 'application/octet-stream',
@@ -14505,11 +14628,13 @@
     }, DRIVE_UPLOAD_CHUNK_TIMEOUT).then(function(r){
       driveUploadProgressAt = Date.now();
       if(r.status === 200 || r.status === 201){
+        driveNoteUploadProgress(total);
         return r.json().catch(function(){ return {}; });
       }
       if(r.status === 308){
         var held = driveUploadHeld(r);
         if(held != null){
+          driveNoteUploadProgress(held);
           /* the server's Range is the ground truth for
              where to resume. No progress at all counts as
              a failure and goes through the (delayed)
@@ -14539,6 +14664,7 @@
           if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
           return driveUploadResume(loc, blob, failures + 1, end, offset);
         }
+        driveNoteUploadProgress(end);
         return driveUploadChunks(loc, blob, end, failures, end);
       }
       if(r.status === 403) return driveUploadFail(r, 'drive-upload-body');
@@ -14569,7 +14695,11 @@
      chunk began at — the last server-acknowledged
      boundary before the bytes that may be missing. */
   function driveUploadResume(loc, blob, failures, lastEnd, chunkStart){
-    return driveDelay(driveBackoffMs(failures)).then(function(){
+    /* the resume pause is capped well below the shared
+       backoff curve's 30s ceiling: on the old curve the
+       six resume pauses alone could add ~50s of pure
+       waiting to one small upload */
+    return driveDelay(Math.min(driveBackoffMs(failures), 8000)).then(function(){
       return driveFetchRaw(loc, {
         method: 'PUT',
         headers: { 'Content-Range': 'bytes */' + blob.size },
@@ -14580,6 +14710,7 @@
         if(r.status === 308){
           var held = driveUploadHeld(r);
           if(held != null){
+            driveNoteUploadProgress(held);
             /* the server's held count, confirmed by the
                query: resend only what is missing, from
                exactly there */
@@ -14672,7 +14803,7 @@
       body: blob.slice(candidate, blob.size)
     }, DRIVE_UPLOAD_CHUNK_TIMEOUT).then(function(r){
       driveUploadProgressAt = Date.now();
-      if(r.status === 200 || r.status === 201) return r.json().catch(function(){ return {}; });
+      if(r.status === 200 || r.status === 201){ driveNoteUploadProgress(blob.size); return r.json().catch(function(){ return {}; }); }
       if(r.status === 308){
         var held = driveUploadHeld(r);
         if(held != null && held < blob.size) return driveUploadChunks(loc, blob, held, failures, blob.size);
@@ -14738,10 +14869,17 @@
     if(candidate) driveLibraryName = candidate;
     if(!driveConnected() || !files || !files.length) return;
     driveLibrarySig = null;
-    driveSyncLibrarySession(true).then(function(ok){
-      if(ok === false) toast('ドライブへの保存に失敗しました。' + (driveSyncFailReason()
-        ? '理由：' + driveSyncFailReason()
-        : ''));
+    driveSyncLibrarySession(true, true, false).then(function(ok){
+      if(ok === false){
+        /* skipped because another save is in flight: it
+           is queued and runs automatically when that save
+           finishes — say so, instead of reporting a
+           failure for a save that is still coming */
+        if(driveSyncPending) toast('別の保存が終わり次第、自動で保存します。');
+        else toast('ドライブへの保存に失敗しました。' + (driveSyncFailReason()
+          ? '理由：' + driveSyncFailReason()
+          : ''));
+      }
     });
   }
   /* the reason the last library sync did not save, as
@@ -14770,7 +14908,14 @@
     if(!candidate){ toast('登録できませんでした。'); return; }
     driveLibraryName = candidate;
     driveLibrarySig = null;
-    driveSyncLibrarySession(true).then(function(ok){
+    driveSyncLibrarySession(true, true, true).then(function(ok){
+      if(!ok && driveSyncPending){
+        /* queued behind a running save: the retry runs
+           automatically when it finishes and shows the
+           success toast itself (notify) */
+        toast('別の保存が終わり次第、自動で登録します。');
+        return;
+      }
       toast(ok ? 'ドライブのライブラリに登録しました。' : ('登録できませんでした。' + (driveSyncFailReason()
         ? '理由：' + driveSyncFailReason()
         : '')));
@@ -14787,7 +14932,58 @@
      re-creates it from page 1; otherwise an existing saved
      cover is reused as-is and one is generated only when
      none has been saved yet. */
-  function driveSyncLibrarySession(forceThumb){
+  /* a save skipped because another save was in flight
+     is QUEUED here, never dropped: the pump runs it the
+     moment the running save finishes (and a short timer
+     covers the latch releases that have no hook into
+     this section, like the local session save's). The
+     reader who asked out loud is told the save will
+     follow automatically, and a queued manual
+     registration still gets its success toast when the
+     retry lands (notify). */
+  var driveSyncPending = null; // { force, visible, notify }
+  var driveSyncPumpTimer = null;
+  function driveQueueSyncRetry(forceThumb, visible, notify){
+    if(!driveSyncPending) driveSyncPending = { force: false, visible: false, notify: false };
+    if(forceThumb) driveSyncPending.force = true;
+    if(visible) driveSyncPending.visible = true;
+    if(notify) driveSyncPending.notify = true;
+    drivePumpSyncRetry();
+    if(!driveSyncPumpTimer){
+      driveSyncPumpTimer = setInterval(function(){
+        if(!driveSyncPending){
+          clearInterval(driveSyncPumpTimer);
+          driveSyncPumpTimer = null;
+          return;
+        }
+        drivePumpSyncRetry();
+      }, 3000);
+    }
+  }
+  function drivePumpSyncRetry(){
+    var p = driveSyncPending;
+    if(!p) return;
+    if(!driveConnected()){ driveSyncPending = null; return; }
+    if(sessionBusy || driveLibraryBusy || driveAutosaveBusy) return;
+    if(!driveLibraryName || !hasAutosavableWork()){ driveSyncPending = null; return; }
+    var sig = null;
+    try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
+    if(sig && sig === driveLibrarySig){
+      /* the run we waited on already saved this exact
+         work: only a forced cover re-ensure is still owed */
+      driveSyncPending = null;
+      if(p.force) driveEnsureLibraryThumb(driveLibraryName, true);
+      return;
+    }
+    driveSyncPending = null;
+    driveSyncLibrarySession(p.force, p.visible, p.notify).then(function(ok){
+      if(ok && p.notify){
+        toast('ドライブのライブラリに登録しました。');
+        if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
+      }
+    });
+  }
+  function driveSyncLibrarySession(forceThumb, visible, notify){
     /* a skip is not a failure — the beat retries — but it
        is recorded in driveLastSyncSkip so the caller that
        asked out loud (the open-time registration, the
@@ -14796,9 +14992,12 @@
        anywhere: that reason-less toast, with nothing in
        the status line either, is what made the earlier
        registration failures undiagnosable from the
-       reader's side */
+       reader's side. A skip for a BUSY reason also queues
+       an automatic retry (see driveQueueSyncRetry), so
+       the save is never simply lost */
     if(!driveConnected() || sessionBusy){
       driveLastSyncSkip = new Error(sessionBusy ? 'drive-busy' : 'drive-auth');
+      if(sessionBusy) driveQueueSyncRetry(forceThumb, visible, notify);
       return Promise.resolve(false);
     }
     /* a busy latch from an attempt that has made no upload
@@ -14808,6 +15007,7 @@
        session */
     if(driveLibraryBusy && !driveBusyStuck(driveLibraryBusySince)){
       driveLastSyncSkip = new Error('drive-busy');
+      driveQueueSyncRetry(forceThumb, visible, notify);
       return Promise.resolve(false);
     }
     /* only a work that actually corresponds to a library
@@ -14827,7 +15027,13 @@
     driveLastSyncErrorObj = null;
     driveLastSyncSkip = null;
     var libName = driveLibraryName;
+    if(visible){
+      workPopBegin('ドライブに保存しています');
+      workPopStage(null, '保存の準備をしています');
+      driveUploadHook = function(sent, total){ workPopProgress(sent, total); };
+    }
     return driveBuildSessionBlob().then(function(blob){
+      if(visible) workPopStage(null, '作業ファイル「' + (libraryDisplayName(libName) || libName) + '」を保存しています');
       return driveFindInFolder(libName).then(function(found){
         return driveUpload(libName, blob, found ? found.id : null);
       });
@@ -14846,6 +15052,7 @@
       driveLastSyncError = null;
       driveLastSyncErrorObj = null;
       syncDriveUI();
+      if(visible) workPopStage(null, '表紙を保存しています');
       return driveEnsureLibraryThumb(libName, !!forceThumb);
     }).then(function(){
       driveRefreshLibrary();
@@ -14858,6 +15065,13 @@
     }).then(function(result){
       driveLibraryBusy = false;
       driveLibraryBusySince = 0;
+      if(visible){
+        driveUploadHook = null;
+        workPopEnd();
+      }
+      /* a save that was skipped while this one ran is
+         retried now, not on some later beat */
+      drivePumpSyncRetry();
       return result;
     });
   }
@@ -14908,6 +15122,11 @@
       if(found && !force) return null;
       return driveMakeFirstPageThumb().then(function(tb){
         if(!tb) return null;
+        /* a forced re-ensure (a fresh registration) whose
+           rendered cover comes out exactly the size of the
+           one already on Drive has nothing to send: the
+           cover upload is skipped instead of re-sent */
+        if(found && Number(found.size) === tb.size) return null;
         return driveUpload(thumbName, tb, found ? found.id : null);
       });
     }).then(function(){}, function(){});
@@ -14918,6 +15137,20 @@
     var thumbName = driveThumbNameFor(f.name);
     if(!thumbName || !thumbBlob) return Promise.reject(new Error('thumb'));
     return driveFindInFolder(thumbName).then(function(found){
+      return driveUpload(thumbName, thumbBlob, found ? found.id : null);
+    });
+  }
+  /* the sync path's cover ensure: a cover already on
+     Drive at exactly the same size is the same cover and
+     is NOT re-uploaded — the manual sync used to re-send
+     every item's cover (and its whole JSON) on every tap,
+     which is most of why a sync of unchanged items took
+     so long */
+  function driveEnsureCoverFor(itemName, thumbBlob){
+    var thumbName = driveThumbNameFor(itemName);
+    if(!thumbName || !thumbBlob) return Promise.resolve();
+    return driveFindInFolder(thumbName).then(function(found){
+      if(found && Number(found.size) === thumbBlob.size) return null;
       return driveUpload(thumbName, thumbBlob, found ? found.id : null);
     });
   }
@@ -14942,6 +15175,7 @@
     }).then(function(data){
       driveLibBusy = false;
       driveLibBusySince = 0;
+      driveSnapCache = null; /* a fresh listing supersedes the body-find snapshot */
       /* a fresh listing is the one moment covers may change:
          it becomes the cache the shelf renders from until the
          next fetch, and the thumbnail URLs are re-taken from
@@ -15421,36 +15655,71 @@
       return;
     }
     askYesNo('「' + (libraryDisplayName(f.name) || '') + '」を削除しますか？', function(){
-      driveCollectDeletableBodies(f).then(function(bodyIds){
-        return driveDeleteFileById(f.id, false).then(function(){
-          return driveDeleteSidecarFor(f, false);
-        }).then(function(){
-          return driveDeleteBodiesByIds(bodyIds, false);
-        });
-      }).then(function(){
-        driveCacheDelete(f.id);
-        toast('ゴミ箱に入れました。');
-        driveRefreshLibrary();
-      }, function(err){
-        toast('削除できませんでした。' + (err ? '理由：' + driveErrorJa(err) : ''));
-        driveRefreshLibrary();
-      });
+      driveDoDelete(f, false);
     }, { yesText: 'ゴミ箱に入れる', noText: 'キャンセル', altText: '完全に削除', onAlt: function(){
-      driveCollectDeletableBodies(f).then(function(bodyIds){
-        return driveDeleteFileById(f.id, true).then(function(){
-          return driveDeleteSidecarFor(f, true);
-        }).then(function(){
-          return driveDeleteBodiesByIds(bodyIds, true);
-        });
-      }).then(function(){
-        driveCacheDelete(f.id);
-        toast('完全に削除しました。');
-        driveRefreshLibrary();
-      }, function(err){
-        toast('削除できませんでした。' + (err ? '理由：' + driveErrorJa(err) : ''));
-        driveRefreshLibrary();
-      });
+      driveDoDelete(f, true);
     } });
+  }
+  /* the delete itself, optimistic like the rename: the
+     item (and its cover sidecar's entry) leaves the
+     cached listing and the shelf re-renders AT ONCE —
+     the reader no longer waits out the collect-bodies
+     scan, the deletes and a full listing refetch before
+     the shelf moves (that chain was the 3–5 second lag
+     on every ゴミ箱 tap). The API work runs in the
+     background under the progress popup; a failure puts
+     the entries back on screen, says why, and refetches
+     to reconcile the cache with Drive's actual state.
+     Without a cached listing there is nothing to update
+     optimistically, so the old wait-then-refetch flow
+     runs instead */
+  function driveDoDelete(f, permanent){
+    var removed = null;
+    var removedAt = null; // each removed entry's original index, so a failure puts it back in its own slot, not at the end
+    if(driveLibCache){
+      removed = [];
+      removedAt = [];
+      var keep = [];
+      var thumbName = driveThumbNameFor(f.name);
+      driveLibCache.forEach(function(x, i){
+        if(x.id === f.id || (thumbName && x.name === thumbName)){ removed.push(x); removedAt.push(i); }
+        else keep.push(x);
+      });
+      driveLibCache = keep;
+      renderDriveLibrary(driveLibCache);
+    }
+    workPopBegin(permanent ? '完全に削除しています' : 'ゴミ箱に入れています');
+    workPopStage(null, '「' + (libraryDisplayName(f.name) || f.name) + '」を削除しています');
+    driveCollectDeletableBodies(f).then(function(bodyIds){
+      return driveDeleteFileById(f.id, permanent).then(function(){
+        return driveDeleteSidecarFor(f, permanent);
+      }).then(function(){
+        return driveDeleteBodiesByIds(bodyIds, permanent);
+      });
+    }).then(function(){
+      workPopEnd();
+      driveCacheDelete(f.id);
+      driveSnapCache = null;
+      toast(permanent ? '完全に削除しました。' : 'ゴミ箱に入れました。');
+      /* the cache already shows the result: no refetch.
+         Without one, the shelf still needs its refresh */
+      if(!removed) driveRefreshLibrary();
+    }, function(err){
+      workPopEnd();
+      if(removed && removed.length){
+        /* put every removed entry back at the index it
+           was taken from (ascending, so earlier splices
+           do not shift the later slots) */
+        var restored = (driveLibCache || []).slice();
+        removed.forEach(function(x, k){
+          restored.splice(Math.min(removedAt[k], restored.length), 0, x);
+        });
+        driveLibCache = restored;
+        renderDriveLibrary(driveLibCache);
+      }
+      toast('削除できませんでした。' + (err ? '理由：' + driveErrorJa(err) : ''));
+      driveRefreshLibrary();
+    });
   }
 
   /* ----- session JSON, split format (version 2) -----
@@ -15589,30 +15858,63 @@
     if(dot > 0) return name.slice(0, dot) + '_' + size + name.slice(dot);
     return name + '_' + size;
   }
+  /* a short-lived snapshot of the folder's files, by
+     name: the body find-or-reuse below used to run one
+     name query PER BODY, so a sync of a multi-file work
+     paid a full list round trip for every source file
+     before any byte moved — pure serial waiting on a
+     phone connection. One listing now serves every body
+     in the sync; uploads made along the way are noted
+     into the snapshot, and the name+size match that
+     guards reuse is unchanged, so a stale entry can
+     never cause a wrong reuse (a size mismatch falls
+     through to the alt-name / upload path as before).
+     Deletes, renames and fresh listings drop it. */
+  var driveSnapCache = null; // { at, byName: { name: file } }
+  function driveFolderSnapshot(){
+    if(driveSnapCache && (Date.now() - driveSnapCache.at) < 20000) return Promise.resolve(driveSnapCache.byName);
+    return driveEnsureFolder().then(function(folderId){
+      var q = "'" + folderId + "' in parents and trashed = false";
+      return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) +
+        '&pageSize=1000&fields=' + encodeURIComponent('files(id,name,size,modifiedTime)'));
+    }).then(function(data){
+      var byName = {};
+      ((data && data.files) || []).forEach(function(f){
+        if(f && f.name && !byName[f.name]) byName[f.name] = f;
+      });
+      driveSnapCache = { at: Date.now(), byName: byName };
+      return byName;
+    });
+  }
+  function driveSnapNote(name, file){
+    if(driveSnapCache && name && file) driveSnapCache.byName[name] = file;
+  }
   function driveEnsureBodyForBlob(name, blob){
-    return driveFindInFolder(name).then(function(found){
+    return driveFolderSnapshot().then(function(byName){
+      var found = byName[name] || null;
       if(found && Number(found.size) === blob.size){
         driveCacheSeedBody(found.id, name, blob, found.modifiedTime || null);
         return { driveId: found.id, driveName: name, driveSize: blob.size };
       }
       var upName = found ? driveBodyAltName(name, blob.size) : name;
-      var againP = found ? driveFindInFolder(upName) : Promise.resolve(null);
-      return againP.then(function(found2){
-        if(found2 && Number(found2.size) === blob.size){
-          driveCacheSeedBody(found2.id, upName, blob, found2.modifiedTime || null);
-          return { driveId: found2.id, driveName: upName, driveSize: blob.size };
+      var found2 = (upName === name) ? found : (byName[upName] || null);
+      if(found2 && Number(found2.size) === blob.size){
+        driveCacheSeedBody(found2.id, upName, blob, found2.modifiedTime || null);
+        return { driveId: found2.id, driveName: upName, driveSize: blob.size };
+      }
+      if(driveUploadHook) workPopStage(null, '本体「' + (libraryDisplayName(name) || name) + '」をアップロードしています');
+      return driveUpload(upName, blob, found2 ? found2.id : null).then(function(res){
+        var id = (res && res.id) || null;
+        if(id){
+          driveSnapNote(upName, { id: id, name: upName, size: blob.size, modifiedTime: (res && res.modifiedTime) || null });
+          driveCacheSeedBody(id, upName, blob, (res && res.modifiedTime) || null);
+          return { driveId: id, driveName: upName, driveSize: blob.size };
         }
-        return driveUpload(upName, blob, found2 ? found2.id : null).then(function(res){
-          var id = (res && res.id) || null;
-          if(id){
-            driveCacheSeedBody(id, upName, blob, (res && res.modifiedTime) || null);
-            return { driveId: id, driveName: upName, driveSize: blob.size };
-          }
-          return driveFindInFolder(upName).then(function(f3){
-            if(!f3) throw new Error('drive-upload-verify');
-            driveCacheSeedBody(f3.id, upName, blob, f3.modifiedTime || null);
-            return { driveId: f3.id, driveName: upName, driveSize: blob.size };
-          });
+        return driveFindInFolder(upName).then(function(f3){
+          if(!f3) throw new Error('drive-upload-verify');
+          driveSnapNote(upName, f3);
+          driveCacheSeedBody(f3.id, upName, blob, f3.modifiedTime || null);
+          return { driveId: f3.id, driveName: upName, driveSize: blob.size };
         });
       });
     });
@@ -15697,7 +15999,7 @@
        driveSyncLibrarySession quietly does nothing (it has
        its own signature check and reuses the saved cover) */
     chain.then(function(){
-      return driveSyncLibrarySession(false);
+      return driveSyncLibrarySession(false, false, false);
     }, function(err){
       /* the autosave mirror failed: keep its reason where
          the status line shows it (the library sync below
@@ -15708,9 +16010,9 @@
         driveLastSyncErrorObj = err;
         syncDriveUI();
       }
-      return driveSyncLibrarySession(false);
-    }).then(function(){ driveAutosaveBusy = false; driveAutosaveBusySince = 0; },
-            function(){ driveAutosaveBusy = false; driveAutosaveBusySince = 0; });
+      return driveSyncLibrarySession(false, false, false);
+    }).then(function(){ driveAutosaveBusy = false; driveAutosaveBusySince = 0; drivePumpSyncRetry(); },
+            function(){ driveAutosaveBusy = false; driveAutosaveBusySince = 0; drivePumpSyncRetry(); });
   }
   setInterval(function(){ driveAutosaveTick(); }, 5000);
   document.addEventListener('visibilitychange', function(){
@@ -16797,7 +17099,7 @@
          with the new tags */
       workTags = ids.slice();
       driveLibrarySig = null;
-      driveSyncLibrarySession(false);
+      driveSyncLibrarySession(false, false, false);
       return;
     }
     if(!/\.json$/i.test(f.name || '')) return; /* a legacy raw file: the tags live in this device's store */
@@ -17442,7 +17744,14 @@
     if(!candidate){ toast('登録できませんでした。'); return; }
     localLibraryName = candidate;
     localLibrarySig = null;
-    localSyncLibrarySession().then(function(ok){
+    localSyncLibrarySession(true).then(function(ok){
+      if(!ok && localSyncPending){
+        /* queued behind a running save: the retry runs
+           automatically when it finishes and shows the
+           success toast itself (notify) */
+        toast('別の保存が終わり次第、自動で登録します。');
+        return;
+      }
       toast(ok ? 'この端末のライブラリに登録しました。' : '登録できませんでした。');
       if(ok) renderLocalShelf(true);
       if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
@@ -17454,14 +17763,69 @@
      conversions), then written over the same-named record.
      A signature check keeps unchanged work from being
      rewritten on every beat. */
-  function localSyncLibrarySession(){
-    if(!window.indexedDB || sessionBusy) return Promise.resolve(false);
+  /* a local sync skipped because another save was in
+     flight is QUEUED here, never dropped — the mirror of
+     driveQueueSyncRetry on the Drive side: the pump runs
+     it the moment the running save finishes, and a short
+     timer covers the latch releases that have no hook
+     into this section (the session save's sessionBusy).
+     A queued manual registration still gets its success
+     toast when the retry lands (notify). */
+  var localSyncPending = null; // { notify }
+  var localSyncPumpTimer = null;
+  function localQueueSyncRetry(notify){
+    if(!localSyncPending) localSyncPending = { notify: false };
+    if(notify) localSyncPending.notify = true;
+    localPumpSyncRetry();
+    if(!localSyncPumpTimer){
+      localSyncPumpTimer = setInterval(function(){
+        if(!localSyncPending){
+          clearInterval(localSyncPumpTimer);
+          localSyncPumpTimer = null;
+          return;
+        }
+        localPumpSyncRetry();
+      }, 3000);
+    }
+  }
+  function localPumpSyncRetry(){
+    var p = localSyncPending;
+    if(!p) return;
+    if(!window.indexedDB){ localSyncPending = null; return; }
+    if(sessionBusy) return;
+    if(localLibraryBusy && !driveBusyStuck(localLibraryBusySince)) return;
+    if(!localLibraryName || !hasAutosavableWork()){ localSyncPending = null; return; }
+    var sig = null;
+    try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
+    /* the run we waited on already saved this exact work */
+    if(sig && sig === localLibrarySig){ localSyncPending = null; return; }
+    localSyncPending = null;
+    localSyncLibrarySession(false).then(function(ok){
+      if(ok && p.notify){
+        toast('この端末のライブラリに登録しました。');
+        renderLocalShelf(true);
+        if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
+      }
+    });
+  }
+  function localSyncLibrarySession(notify){
+    if(!window.indexedDB) return Promise.resolve(false);
+    /* a skip for a busy reason queues an automatic retry
+       (see localQueueSyncRetry), so the save is never
+       simply lost — the same rule as the Drive side */
+    if(sessionBusy){
+      localQueueSyncRetry(notify);
+      return Promise.resolve(false);
+    }
     /* a busy latch from an attempt that has made no
        progress for minutes is a hang, not a sync (see
        driveBusyStuck): break it and run, instead of
        silently skipping every later local registration
        and sync for the rest of the session */
-    if(localLibraryBusy && !driveBusyStuck(localLibraryBusySince)) return Promise.resolve(false);
+    if(localLibraryBusy && !driveBusyStuck(localLibraryBusySince)){
+      localQueueSyncRetry(notify);
+      return Promise.resolve(false);
+    }
     /* only a work that actually corresponds to a library
        JSON item syncs here: the name is recorded when a file
        is opened (localLibOnFilesOpened). A work without one —
@@ -17490,6 +17854,9 @@
     }).then(function(result){
       localLibraryBusy = false;
       localLibraryBusySince = 0;
+      /* a save that was skipped while this one ran is
+         retried now, not on some later beat */
+      localPumpSyncRetry();
       return result;
     });
   }
@@ -17799,7 +18166,10 @@
        instead of muting this button for the whole session,
        which read as 「押しても何も起きない」 */
     if(localDriveSyncBusy && !driveBusyStuck(localDriveSyncBusySince)){
-      toast('同期の処理中です。少し待ってからお試しください。');
+      /* not a dead end: the sync is queued and runs by
+         itself when the running one finishes */
+      pendingLocalDriveSyncId = rec.id;
+      toast('同期の処理中です。終わり次第、このファイルも自動で同期します。');
       return;
     }
     if(!driveConnected()){
@@ -17865,11 +18235,21 @@
     });
   }
   function doLocalDriveSync(rec){
-    if(localDriveSyncBusy && !driveBusyStuck(localDriveSyncBusySince)) return;
+    if(localDriveSyncBusy && !driveBusyStuck(localDriveSyncBusySince)){
+      pendingLocalDriveSyncId = rec.id;
+      return;
+    }
     localDriveSyncBusy = true;
     localDriveSyncBusySince = Date.now();
-    toast('Googleドライブに同期しています…');
+    workPopBegin('Googleドライブに同期しています');
+    workPopStage(null, '「' + (libraryDisplayName(rec.name) || rec.name) + '」の本体を確認しています');
+    driveUploadHook = function(sent, total){ workPopProgress(sent, total); };
     var name = rec.name;
+    /* one flat chain, so a failure ANYWHERE — the blob
+       build included (its rejection used to land outside
+       every handler, leaving the busy latch set and the
+       sync silently dead until the stuck-breaker fired) —
+       reaches the failure branch that releases the latch */
     localRecBlobForDrive(rec).then(function(blob){
       return driveFindInFolder(name).then(function(found){
       /* same name already on Drive → that file is the
@@ -17879,16 +18259,35 @@
          the upload's metadata puts this item's name back
          on it) */
       var targetId = found ? found.id : (rec.driveId || null);
+      /* unchanged content is not re-sent: a Drive file
+         with the same name at exactly the blob's size is
+         the same content (the same name+size rule the
+         body find-or-reuse runs on). A self-contained
+         record's blob IS its whole file, body included —
+         re-uploading it on every sync of an unchanged
+         item was the single largest wait in this flow */
+      if(found && Number(found.size) === blob.size){
+        workPopStage(null, '変更はありませんでした');
+        var coverSkip = rec.thumb
+          ? driveEnsureCoverFor(name, rec.thumb).then(function(){}, function(){})
+          : Promise.resolve();
+        return coverSkip.then(function(){ return targetId; });
+      }
+      workPopStage(null, '作業ファイル「' + (libraryDisplayName(name) || name) + '」をアップロードしています');
       return driveUpload(name, blob, targetId).then(function(res){
         var newId = (res && res.id) || targetId;
+        if(rec.thumb) workPopStage(null, '表紙をアップロードしています');
         var coverDone = rec.thumb
-          ? driveUploadCoverFor({ name: name }, rec.thumb).then(function(){}, function(){})
+          ? driveEnsureCoverFor(name, rec.thumb).then(function(){}, function(){})
           : Promise.resolve();
         return coverDone.then(function(){ return newId; });
+      });
       });
     }).then(function(newId){
       localDriveSyncBusy = false;
       localDriveSyncBusySince = 0;
+      driveUploadHook = null;
+      workPopEnd();
       if(newId) rec.driveId = newId;
       libIdbPut(rec).then(function(){}, function(){});
       if(localLibraryName === name){
@@ -17900,16 +18299,20 @@
       driveLastSyncErrorObj = null;
       syncDriveUI();
       driveRefreshLibrary();
+      /* a sync tapped while this one ran starts now */
+      flushPendingLocalDriveSync();
     }, function(err){
       localDriveSyncBusy = false;
       localDriveSyncBusySince = 0;
+      driveUploadHook = null;
+      workPopEnd();
       if(err && !driveLastSyncErrorObj){
         driveLastSyncError = (err && err.message) || 'drive-sync';
         driveLastSyncErrorObj = err;
       }
       toast('同期できませんでした。' + (err ? '理由：' + driveErrorJa(err) : ''));
       syncDriveUI();
-    });
+      flushPendingLocalDriveSync();
     });
   }
   function localShelfCardEl(rec){
@@ -17918,19 +18321,42 @@
       function(){ localLibStartRename(rec); },
       function(){
         askYesNo('「' + (libraryDisplayName(rec.name) || '') + '」をこの端末から削除しますか？', function(){
+          /* optimistic, like the drive shelf's delete:
+             the record leaves the cached listing and the
+             shelf re-renders AT ONCE; the IndexedDB delete
+             (record, then its bodies) runs in the
+             background, and a failure puts the record back
+             at its original position and says why. A
+             deleted record also stops being the open
+             work's sync target at once, so the beat does
+             not write the work straight back under the
+             same name while the delete is in flight — that
+             is restored too if the delete fails */
+          var removedAt = -1;
+          if(libLocalCache){
+            removedAt = libLocalCache.indexOf(rec);
+            libLocalCache = libLocalCache.filter(function(r){ return r.id !== rec.id; });
+            renderLocalGrid(libLocalCache, true);
+          }
+          var wasTarget = (localLibraryName === rec.name);
+          if(wasTarget){ localLibraryName = null; localLibrarySig = null; }
           libIdbDelete(rec.id).then(function(){
             /* the item's bodies leave with it */
             return libIdbDeleteBodiesFor(rec.id);
           }).then(function(){
-            /* a deleted record stops being the open work's
-               sync target, so the beat does not write the
-               work straight back under the same name */
-            if(localLibraryName === rec.name){ localLibraryName = null; localLibrarySig = null; }
-            toast('削除しました。');
-            if(libLocalCache) libLocalCache = libLocalCache.filter(function(r){ return r.id !== rec.id; });
             libLocalDropThumbUrl(rec.id);
-            renderLocalGrid(libLocalCache || [], true);
-          }, function(){ toast('削除できませんでした。'); });
+            toast('削除しました。');
+            /* the cache already shows the result; without
+               one, the shelf still needs its refresh */
+            if(removedAt < 0) renderLocalShelf(true);
+          }, function(err){
+            if(removedAt >= 0 && libLocalCache){
+              libLocalCache.splice(Math.min(removedAt, libLocalCache.length), 0, rec);
+              renderLocalGrid(libLocalCache, true);
+            }
+            if(wasTarget && !localLibraryName) localLibraryName = rec.name;
+            toast('削除できませんでした。理由：' + (err && (err.message || err.name) ? (err.message || err.name) : '不明なエラーです'));
+          });
         }, { yesText: '削除', noText: 'キャンセル' });
       },
       function(){
