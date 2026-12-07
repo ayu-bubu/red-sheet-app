@@ -2617,7 +2617,7 @@
     <p class="autosave-time" id="menuAutosaveTime" hidden>
       <span id="menuAutosaveTimeText"></span>
     </p>
-    <p class="version-label" id="menuVersion">indev 2.9</p>
+    <p class="version-label" id="menuVersion">indev 3.0</p>
   </div>
 
   <div class="drawer-view" id="view-file" hidden>
@@ -3089,7 +3089,7 @@
   <div class="drawer-view" id="view-about" hidden>
   <section class="card" aria-label="バージョン情報">
     <h3>バージョン情報</h3>
-    <p class="about-version" id="aboutVersion">indev 2.9</p>
+    <p class="about-version" id="aboutVersion">indev 3.0</p>
   </section>
   <section class="card" aria-label="プライバシーについて">
     <h3>プライバシーについて</h3>
@@ -9465,7 +9465,12 @@
       return PDFLib.PDFDocument.create().then(function(newDoc){
         return newDoc.copyPages(srcDoc, indices).then(function(copied){
           copied.forEach(function(pg){ newDoc.addPage(pg); });
-          return newDoc.save();
+          /* object streams only: a lossless structural
+             compression of the container — no content
+             stream is decoded or re-encoded, so the
+             extracted pages render exactly as before,
+             just in a smaller file */
+          return newDoc.save({ useObjectStreams: true });
         });
       });
     }).then(function(bytes){
@@ -13084,7 +13089,24 @@
           toast('保存したファイルとして読み込めませんでした。ファイルを確認してください。');
           return;
         }
-        restoreSession(data).then(function(){
+        /* a split-format file (the libraries' version 2)
+           carries references instead of source bytes: fetch
+           the bodies it names first — from this device's
+           body store, or from Drive (through the device
+           cache) — with the download's progress on the
+           toast, so a large body never reads as a frozen
+           screen. A self-contained file skips this
+           entirely (every entry already carries its data) */
+        var lastBodyPct = -1;
+        resolveSessionBodies(data, function(received, total){
+          if(!total) return;
+          var pct = Math.floor(received / total * 100);
+          if(pct === lastBodyPct) return;
+          lastBodyPct = pct;
+          toast('本体ファイルを読み込んでいます…（' + pct + '%）');
+        }).then(function(){
+          return restoreSession(data);
+        }).then(function(){
           setSessionBusy(false);
           /* a 作業ファイル opened by hand joins the drive
              library too while linked (same hook as the
@@ -13093,7 +13115,9 @@
           localLibOnFilesOpened([file]);
         }, function(err){
           setSessionBusy(false);
-          toast('保存ファイルの読み込みに失敗しました。');
+          if(err && err.message === 'session-body') toast('本体ファイルを取得できませんでした。ドライブと連携した状態で開くか、本体のあるライブラリから開いてください。');
+          else if(err && err.message === 'drive-auth') toast('ドライブの連携の有効期限が切れました。もう一度連携してから開いてください。');
+          else toast('保存ファイルの読み込みに失敗しました。');
         });
       }, function(){
         setSessionBusy(false);
@@ -13673,10 +13697,116 @@
   var driveLibraryBusy = false;
   var driveLastSyncError = null;  // the last library sync's failure name ('drive-quota' when the Drive is full), so the callers' toasts can name it
   var driveLastSyncErrorObj = null; // that failure as the Error itself (status / Google reason attached), so the toasts and the status line can say WHY it failed — see driveErrorJa
+  var driveLastSyncSkip = null;   // why the last sync attempt was SKIPPED without running (a busy latch, a session save in flight): no error is recorded for a skip — the work is retried on the next beat — but the registration toasts still name it, instead of a bare 「失敗しました」 (see driveSyncFailReason)
+  var driveBodyIdSet = {};        // ids of files known to be session BODY files (the split format's raw PDFs / images): hidden from the shelf's item list, and deleted together with the item that references them
   var driveLibraryBusySince = 0;  // when the running library sync started; a latch far older than that is a hang, not a sync (see driveBusyStuck)
   var driveAutosaveBusySince = 0; // same, for the autosave beat
   var driveLibBusySince = 0;      // same, for the folder listing fetch (driveRefreshLibrary)
   var driveUploadProgressAt = 0;  // last time any upload chunk / status answer came back; a busy latch is only "stuck" once this also goes quiet
+
+  /* ----- this device's cache of Drive files -----
+     Files opened from the drive shelf are kept here
+     (IndexedDB), keyed by their Drive file id and stamped
+     with the size / modifiedTime they were fetched at.
+     Opening an item whose Drive-side size and
+     modifiedTime still match the cached copy reads the
+     copy and skips the download entirely — a large work
+     reopens at once; a changed file is fetched again and
+     the copy refreshed. Bodies uploaded or downloaded by
+     this device are seeded here too (isBody), which is
+     also how the shelf learns which folder files are
+     bodies and keeps them out of the item list. The cache
+     is a pure optimisation: every helper swallows its own
+     errors, and a missing / unusable cache simply falls
+     back to downloading. Kept to the newest handful of
+     files so it cannot grow without bound. */
+  var DRIVE_CACHE_DB = 'redsheet-drive-cache-v1';
+  var DRIVE_CACHE_KEEP = 14;
+  var driveCacheDbPromise = null;
+  function driveCacheOpenDb(){
+    if(!window.indexedDB) return Promise.reject(new Error('noidb'));
+    if(driveCacheDbPromise) return driveCacheDbPromise;
+    driveCacheDbPromise = new Promise(function(resolve, reject){
+      var req = null;
+      try{ req = indexedDB.open(DRIVE_CACHE_DB, 1); }
+      catch(e){ reject(e); return; }
+      req.onupgradeneeded = function(){
+        try{ if(!req.result.objectStoreNames.contains('files')) req.result.createObjectStore('files', { keyPath: 'driveId' }); }catch(e){}
+      };
+      req.onsuccess = function(){ resolve(req.result); };
+      req.onerror = function(){ reject(req.error || new Error('idb')); };
+      req.onblocked = function(){ reject(new Error('blocked')); };
+    });
+    driveCacheDbPromise.then(null, function(){ driveCacheDbPromise = null; });
+    return driveCacheDbPromise;
+  }
+  function driveCacheGet(id){
+    if(!id) return Promise.resolve(null);
+    return driveCacheOpenDb().then(function(db){
+      return new Promise(function(resolve){
+        var rq = null;
+        try{ rq = db.transaction('files', 'readonly').objectStore('files').get(id); }
+        catch(e){ resolve(null); return; }
+        rq.onsuccess = function(){ resolve(rq.result || null); };
+        rq.onerror = function(){ resolve(null); };
+      });
+    }, function(){ return null; });
+  }
+  function driveCacheAll(){
+    return driveCacheOpenDb().then(function(db){
+      return new Promise(function(resolve){
+        var rq = null;
+        try{ rq = db.transaction('files', 'readonly').objectStore('files').getAll(); }
+        catch(e){ resolve([]); return; }
+        rq.onsuccess = function(){ resolve(rq.result || []); };
+        rq.onerror = function(){ resolve([]); };
+      });
+    }, function(){ return []; });
+  }
+  function driveCachePut(rec){
+    if(!rec || !rec.driveId || !rec.blob) return Promise.resolve();
+    return driveCacheOpenDb().then(function(db){
+      return new Promise(function(resolve){
+        var rq = null;
+        try{ rq = db.transaction('files', 'readwrite').objectStore('files').put(rec); }
+        catch(e){ resolve(); return; }
+        rq.onsuccess = function(){ resolve(); };
+        rq.onerror = function(){ resolve(); };
+      });
+    }, function(){}).then(function(){
+      /* prune to the newest DRIVE_CACHE_KEEP copies */
+      return driveCacheAll().then(function(all){
+        if(!all || all.length <= DRIVE_CACHE_KEEP) return;
+        all.sort(function(a, b){ return (b.cachedAt || 0) - (a.cachedAt || 0); });
+        var chain = Promise.resolve();
+        all.slice(DRIVE_CACHE_KEEP).forEach(function(old){
+          chain = chain.then(function(){ return driveCacheDelete(old.driveId); });
+        });
+        return chain;
+      });
+    });
+  }
+  function driveCacheDelete(id){
+    if(!id) return Promise.resolve();
+    return driveCacheOpenDb().then(function(db){
+      return new Promise(function(resolve){
+        var rq = null;
+        try{ rq = db.transaction('files', 'readwrite').objectStore('files').delete(id); }
+        catch(e){ resolve(); return; }
+        rq.onsuccess = function(){ resolve(); };
+        rq.onerror = function(){ resolve(); };
+      });
+    }, function(){});
+  }
+  /* a body this device just uploaded (or found already
+     uploaded) is seeded into the cache with the bytes at
+     hand, so the first open after a registration does not
+     download what the device already has */
+  function driveCacheSeedBody(id, name, blob, modifiedTime){
+    if(!id || !blob) return;
+    driveBodyIdSet[id] = true;
+    driveCachePut({ driveId: id, name: name || '', size: String(blob.size), modifiedTime: modifiedTime || null, blob: blob, isBody: true, cachedAt: Date.now() });
+  }
 
   /* ----- file-name display / rename helpers -----
      The real file name always keeps its extension internally
@@ -14073,9 +14203,12 @@
     if(m === 'drive-quota') return 'ドライブの空き容量が不足しています';
     if(m === 'drive-timeout') return '通信がタイムアウトしました';
     if(m === 'drive-network') return '通信エラーが発生しました';
+    if(m === 'drive-busy') return '別の保存が進行中でした';
+    if(m === 'session-body') return '本体ファイルが見つかりませんでした';
     var step = null;
     if(m === 'drive-upload-init') step = 'アップロードの開始';
     else if(m === 'drive-upload-body') step = 'アップロードの送信';
+    else if(m === 'drive-upload-verify') step = 'アップロードの確認';
     else if(m === 'drive-delete') step = '削除';
     else if(m === 'drive-download') step = 'ダウンロード';
     else if(m === 'drive-truncated') step = 'ダウンロード（途中で切れました）';
@@ -14120,7 +14253,7 @@
   function driveFindInFolder(name){
     return driveEnsureFolder().then(function(folderId){
       var q = "'" + folderId + "' in parents and name = '" + String(name).replace(/'/g, "\\'") + "' and trashed = false";
-      return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) + '&fields=' + encodeURIComponent('files(id,name)')).then(function(data){
+      return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) + '&fields=' + encodeURIComponent('files(id,name,size,modifiedTime)')).then(function(data){
         var files = (data && data.files) || [];
         return files.length ? files[0] : null;
       });
@@ -14169,9 +14302,33 @@
      storage quota is reported as 'drive-quota', so the
      callers can say that instead of a bare failure. */
   var DRIVE_UPLOAD_CHUNK = 8 * 1024 * 1024; // a whole multiple of the protocol's 256KiB chunk unit
-  var DRIVE_UPLOAD_MAX_RESUMES = 4;
+  var DRIVE_UPLOAD_MAX_RESUMES = 6;
+  var DRIVE_INIT_MAX_RETRIES = 3;          // session-init retries on 5xx / network failure, with backoff
   var DRIVE_UPLOAD_CHUNK_TIMEOUT = 180000; // one chunk PUT may take this long before it counts as stalled and the resume path takes over
   var DRIVE_UPLOAD_QUERY_TIMEOUT = 30000;  // the session status query
+  /* waits between retries of a struggling Drive call:
+     0.8s, doubling to a 30s cap. A 503 is Google asking
+     the client to back off, so every stage of the upload
+     (session init, chunk PUTs, the status query, the
+     final probe) and the open-downloads retry 5xx
+     answers on this curve instead of failing the whole
+     operation on the first one — the status query used
+     to fall straight through to failure on a 503, which
+     is how a save died with 「アップロードの送信に
+     失敗しました（エラー 503）」 while Google was only
+     briefly unwell. After the upload completes, the
+     file's size on Drive is read back and compared with
+     the blob's (see driveVerifyUpload): a completion the
+     server cannot confirm at the right size is a
+     failure the caller hears about, never a silent
+     success over a short file. */
+  function driveDelay(ms){
+    return new Promise(function(res){ setTimeout(res, ms); });
+  }
+  function driveBackoffMs(n){
+    var ms = 800 * Math.pow(2, Math.max(0, n || 0));
+    return ms > 30000 ? 30000 : ms;
+  }
   /* a busy latch whose operation has made no upload
      progress for this long is a hang, not a sync: the
      latch is broken so one stalled attempt can never mute
@@ -14188,17 +14345,32 @@
     return driveEnsureFolder().then(function(folderId){
       var meta = fileId ? { name: name } : { name: name, parents: [folderId] };
       var url = DRIVE_UPLOAD_API + '/files' + (fileId ? '/' + encodeURIComponent(fileId) : '') + '?uploadType=resumable';
-      return driveFetch(url, {
-        method: fileId ? 'PATCH' : 'POST',
-        timeout: 60000,
-        headers: {
-          'Content-Type': 'application/json; charset=UTF-8',
-          'X-Upload-Content-Type': blob.type || 'application/octet-stream',
-          'X-Upload-Content-Length': String(blob.size)
-        },
-        body: JSON.stringify(meta)
-      }).then(function(r){
-        if(!r.ok) return driveUploadFail(r, 'drive-upload-init');
+      return driveUploadStart(url, fileId ? 'PATCH' : 'POST', meta, blob, 0).then(function(loc){
+        driveUploadProgressAt = Date.now();
+        return driveUploadChunks(loc, blob, 0, 0, 0);
+      }).then(function(created){
+        return driveVerifyUpload(name, blob, fileId, created);
+      });
+    });
+  }
+  /* the session-init request: a 5xx answer (or a network
+     failure) here is retried with backoff before the
+     upload is given up — a fresh session each time,
+     which the protocol allows and a brief Google outage
+     no longer turns into a failed save. Other failures
+     keep their immediate, named error */
+  function driveUploadStart(url, method, meta, blob, attempt){
+    return driveFetch(url, {
+      method: method,
+      timeout: 60000,
+      headers: {
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': blob.type || 'application/octet-stream',
+        'X-Upload-Content-Length': String(blob.size)
+      },
+      body: JSON.stringify(meta)
+    }).then(function(r){
+      if(r.ok){
         var loc = r.headers.get('Location');
         if(!loc){
           var noLoc = new Error('drive-upload-init');
@@ -14206,9 +14378,59 @@
           noLoc.driveReason = 'no-location';
           throw noLoc;
         }
-        driveUploadProgressAt = Date.now();
-        return driveUploadChunks(loc, blob, 0, 0, 0);
-      });
+        return loc;
+      }
+      if(r.status >= 500 && attempt < DRIVE_INIT_MAX_RETRIES){
+        return driveDelay(driveBackoffMs(attempt)).then(function(){
+          return driveUploadStart(url, method, meta, blob, attempt + 1);
+        });
+      }
+      return driveUploadFail(r, 'drive-upload-init');
+    }, function(err){
+      if(attempt < DRIVE_INIT_MAX_RETRIES && err && (err.message === 'drive-network' || err.message === 'drive-timeout')){
+        return driveDelay(driveBackoffMs(attempt)).then(function(){
+          return driveUploadStart(url, method, meta, blob, attempt + 1);
+        });
+      }
+      throw err;
+    });
+  }
+  /* after the chunk engine completes, read the file's
+     size back from Drive and compare it with the blob
+     that was sent: a mismatch means what landed is not
+     what was meant to land, so the upload FAILS with
+     'drive-upload-verify' and the caller's retry beat
+     (or the reader's next attempt) does it again, rather
+     than the save being recorded as a success over a
+     short file. The check itself is best-effort — a file
+     whose metadata cannot be read back (a transient
+     error on the read) does not fail an upload the chunk
+     engine completed with a real 200 / 201. Resolves to
+     the completion record, completed with the id and the
+     verified size / modifiedTime when they were read */
+  function driveVerifyUpload(name, blob, fileId, created){
+    var knownId = (created && created.id) || fileId || null;
+    var idP = knownId ? Promise.resolve(knownId)
+      : driveFindInFolder(name).then(function(f){ return f ? f.id : null; }, function(){ return null; });
+    return idP.then(function(fid){
+      if(!fid) return created || {};
+      return driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(fid) + '?fields=' + encodeURIComponent('size,modifiedTime')).then(function(meta){
+        var out = created || {};
+        if(!out.id) out.id = fid;
+        if(meta){
+          if(meta.modifiedTime) out.modifiedTime = meta.modifiedTime;
+          var sz = meta.size != null ? Number(meta.size) : null;
+          if(sz != null && !isNaN(sz)){
+            out.size = sz;
+            if(sz !== blob.size){
+              var err = new Error('drive-upload-verify');
+              err.driveReason = 'size-mismatch';
+              throw err;
+            }
+          }
+        }
+        return out;
+      }, function(){ return created || {}; });
     });
   }
   /* read a failed response's body once and throw the error
@@ -14252,15 +14474,28 @@
     var m = /bytes=0-(\d+)/.exec(range);
     return m ? Number(m[1]) + 1 : 0;
   }
+  /* the empty file's single PUT, with the same 5xx /
+     network backoff retries as every other stage */
+  function driveUploadEmptyPut(loc, blob, attempt){
+    return driveFetchRaw(loc, { method: 'PUT', body: blob }, DRIVE_UPLOAD_QUERY_TIMEOUT).then(function(r){
+      driveUploadProgressAt = Date.now();
+      if(r.status === 200 || r.status === 201) return r.json().catch(function(){ return {}; });
+      if(r.status >= 500 && attempt < DRIVE_INIT_MAX_RETRIES){
+        return driveDelay(driveBackoffMs(attempt)).then(function(){ return driveUploadEmptyPut(loc, blob, attempt + 1); });
+      }
+      return driveUploadFail(r, 'drive-upload-body');
+    }, function(){
+      if(attempt < DRIVE_INIT_MAX_RETRIES){
+        return driveDelay(driveBackoffMs(attempt)).then(function(){ return driveUploadEmptyPut(loc, blob, attempt + 1); });
+      }
+      throw new Error('drive-upload-body');
+    });
+  }
   function driveUploadChunks(loc, blob, offset, failures, lastEnd){
     var total = blob.size;
     if(total === 0){
       /* an empty file still needs its one (empty) PUT */
-      return driveFetchRaw(loc, { method: 'PUT', body: blob }, DRIVE_UPLOAD_QUERY_TIMEOUT).then(function(r){
-        driveUploadProgressAt = Date.now();
-        if(r.status === 200 || r.status === 201) return r.json().catch(function(){ return {}; });
-        return driveUploadFail(r, 'drive-upload-body');
-      });
+      return driveUploadEmptyPut(loc, blob, 0);
     }
     var end = Math.min(total, offset + DRIVE_UPLOAD_CHUNK);
     return driveFetchRaw(loc, {
@@ -14334,7 +14569,7 @@
      chunk began at — the last server-acknowledged
      boundary before the bytes that may be missing. */
   function driveUploadResume(loc, blob, failures, lastEnd, chunkStart){
-    return new Promise(function(res){ setTimeout(res, 800); }).then(function(){
+    return driveDelay(driveBackoffMs(failures)).then(function(){
       return driveFetchRaw(loc, {
         method: 'PUT',
         headers: { 'Content-Range': 'bytes */' + blob.size },
@@ -14387,6 +14622,15 @@
           return driveUploadFinalProbe(loc, blob, restart, 0, failures);
         }
         if(r.status === 403) return driveUploadFail(r, 'drive-upload-body');
+        /* a 5xx answer to the status query itself is a
+           server hiccup, not a verdict on the upload:
+           ask again on the backoff curve while the
+           budget lasts, instead of failing the whole
+           save on the very error this query exists to
+           recover from (a 503 landing here is what used
+           to end registrations with 「アップロードの
+           送信に失敗しました（エラー 503）」) */
+        if(r.status >= 500 && failures < DRIVE_UPLOAD_MAX_RESUMES) return driveUploadResume(loc, blob, failures + 1, lastEnd, chunkStart);
         return driveUploadFail(r, 'drive-upload-body');
       }, function(){
         if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
@@ -14449,12 +14693,14 @@
 
   /* ----- automatic library registration on open -----
      The library's canonical form is the 作業ファイル (session
-     JSON): opening a PDF / 画像 registers the CURRENT WORK as
-     one JSON — the same format as a manual session save, with
-     the source files embedded and every annotation included —
-     named after the original file (sessionConfigFilename:
-     教科書.pdf → 教科書_DegiAnkiConfig.json). Opening a session
-     JSON keeps that file's own name as the library name.
+     JSON): opening a PDF / 画像 registers the CURRENT WORK —
+     its source files first, as raw body files of their own,
+     then one small annotation JSON referencing them (the
+     split format; see the session-JSON section) — named
+     after the original file (sessionConfigFilename:
+     教科書.pdf → 教科書_DegiAnkiConfig.json). Opening a
+     session JSON keeps that file's own name as the library
+     name.
      Files opened FROM the library skip the immediate upload
      (their content is already on Drive), but the library name
      is still recorded, so later edits sync back to the same
@@ -14493,10 +14739,20 @@
     if(!driveConnected() || !files || !files.length) return;
     driveLibrarySig = null;
     driveSyncLibrarySession(true).then(function(ok){
-      if(ok === false) toast('ドライブへの保存に失敗しました。' + (driveLastSyncErrorObj
-        ? '理由：' + driveErrorJa(driveLastSyncErrorObj)
+      if(ok === false) toast('ドライブへの保存に失敗しました。' + (driveSyncFailReason()
+        ? '理由：' + driveSyncFailReason()
         : ''));
     });
+  }
+  /* the reason the last library sync did not save, as
+     one phrase for the callers' toasts: the recorded
+     failure when the attempt ran and failed (the same
+     error the status line shows), or the recorded skip
+     reason when it never ran — a registration answer
+     always carries its reason now */
+  function driveSyncFailReason(){
+    var e = driveLastSyncErrorObj || driveLastSyncSkip;
+    return e ? driveErrorJa(e) : '';
   }
   /* manual registration for the drive shelf: the button
      syncLibManualButtons shows while the drive
@@ -14515,8 +14771,8 @@
     driveLibraryName = candidate;
     driveLibrarySig = null;
     driveSyncLibrarySession(true).then(function(ok){
-      toast(ok ? 'ドライブのライブラリに登録しました。' : ('登録できませんでした。' + (driveLastSyncErrorObj
-        ? '理由：' + driveErrorJa(driveLastSyncErrorObj)
+      toast(ok ? 'ドライブのライブラリに登録しました。' : ('登録できませんでした。' + (driveSyncFailReason()
+        ? '理由：' + driveSyncFailReason()
         : '')));
       if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
     });
@@ -14532,21 +14788,36 @@
      cover is reused as-is and one is generated only when
      none has been saved yet. */
   function driveSyncLibrarySession(forceThumb){
-    if(!driveConnected() || sessionBusy) return Promise.resolve(false);
+    /* a skip is not a failure — the beat retries — but it
+       is recorded in driveLastSyncSkip so the caller that
+       asked out loud (the open-time registration, the
+       manual 登録 button) can say WHY nothing was saved,
+       instead of a bare 「失敗しました」 with no reason
+       anywhere: that reason-less toast, with nothing in
+       the status line either, is what made the earlier
+       registration failures undiagnosable from the
+       reader's side */
+    if(!driveConnected() || sessionBusy){
+      driveLastSyncSkip = new Error(sessionBusy ? 'drive-busy' : 'drive-auth');
+      return Promise.resolve(false);
+    }
     /* a busy latch from an attempt that has made no upload
        progress for minutes is a hang, not a sync (see
        driveBusyStuck): break it and run, instead of
        reporting failure on every open for the rest of the
        session */
-    if(driveLibraryBusy && !driveBusyStuck(driveLibraryBusySince)) return Promise.resolve(false);
+    if(driveLibraryBusy && !driveBusyStuck(driveLibraryBusySince)){
+      driveLastSyncSkip = new Error('drive-busy');
+      return Promise.resolve(false);
+    }
     /* only a work that actually corresponds to a library
        JSON item syncs here: the name is recorded when a file
        is opened (driveOnFilesOpened). A work without one —
        restored from the 端末内 autosave, say — never gains a
        library item from the autosave beat; the autosave-file
        mirror in driveAutosaveTick covers it instead */
-    if(!driveLibraryName) return Promise.resolve(false);
-    if(!hasAutosavableWork()) return Promise.resolve(false);
+    if(!driveLibraryName){ driveLastSyncSkip = new Error('drive-busy'); return Promise.resolve(false); }
+    if(!hasAutosavableWork()){ driveLastSyncSkip = new Error('drive-busy'); return Promise.resolve(false); }
     var sig = null;
     try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
     if(sig && sig === driveLibrarySig) return Promise.resolve(true);
@@ -14554,8 +14825,9 @@
     driveLibraryBusySince = Date.now();
     driveLastSyncError = null;
     driveLastSyncErrorObj = null;
+    driveLastSyncSkip = null;
     var libName = driveLibraryName;
-    return buildSessionJsonBlobShared().then(function(blob){
+    return driveBuildSessionBlob().then(function(blob){
       return driveFindInFolder(libName).then(function(found){
         return driveUpload(libName, blob, found ? found.id : null);
       });
@@ -14676,7 +14948,14 @@
          it (the cached ones are dropped with the old listing) */
       driveThumbUrlCache = {};
       driveLibCache = (data && data.files) || [];
-      renderDriveLibrary(driveLibCache);
+      /* the device cache's body registry joins the
+         in-memory one before the render, so bodies this
+         device cached in an earlier session are kept out
+         of the item list too */
+      driveCacheAll().then(function(recs){
+        (recs || []).forEach(function(r){ if(r && r.isBody && r.driveId) driveBodyIdSet[r.driveId] = true; });
+        renderDriveLibrary(driveLibCache);
+      }, function(){ renderDriveLibrary(driveLibCache); });
     }, function(){
       driveLibBusy = false;
       driveLibBusySince = 0;
@@ -14697,6 +14976,7 @@
     allFiles.forEach(function(f){
       if(isDriveAutosaveFile(f)) driveAutosaveFile = f;
       else if(isDriveThumbFile(f)) driveThumbFiles[f.name] = f;
+      else if(driveBodyIdSet[f.id]){ /* a session body file: it belongs to a split-format item and is not an item of its own (see driveBodyIdSet) */ }
       else visibleFiles.push(f);
     });
     syncDriveResumeUI();
@@ -14706,54 +14986,284 @@
      through the very same loaders a local pick uses — a
      .json goes to the session loader, anything else to the
      document loader — with the drawer closed behind it */
-  /* Download one Drive file's bytes for opening. The body
-     is checked against Content-Length when the server sends
-     one unencoded: a connection that dies mid-body otherwise
-     surfaces as a corrupt file that only fails later, deep
-     inside the session restore, with a message that blames
-     the file. A failed or short download is retried once
-     before the open is given up. An auth failure is not
-     retried here — driveFetch has already spent its silent
-     token refresh by then. */
-  function driveDownloadForOpen(f, attempt){
-    return driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id) + '?alt=media', { timeout: 180000 }).then(function(r){
+  /* Read a download's body as a stream, counting bytes
+     for the progress callback: a large file's open used
+     to sit silent for as long as the body took (the
+     fetch timeout only covers the wait for the first
+     byte, so a connection that died mid-body could even
+     leave the read pending forever and the open looking
+     frozen). A read that stalls — no chunk for
+     DRIVE_DOWNLOAD_STALL_MS — is abandoned and reported
+     as a timeout, so the caller's retry takes over. When
+     streaming is unavailable (or the body arrives
+     encoded, where the counted bytes would not be the
+     file's), the plain blob read is used instead */
+  var DRIVE_DOWNLOAD_STALL_MS = 45000;
+  function driveReadBodyProgress(r, len, ctype, onProgress){
+    if(!r.body || typeof r.body.getReader !== 'function'){
+      return r.blob().then(function(blob){
+        if(onProgress) onProgress(blob.size, len);
+        return blob;
+      });
+    }
+    var reader = r.body.getReader();
+    var chunks = [];
+    var received = 0;
+    function pump(){
+      return new Promise(function(resolve, reject){
+        var settled = false;
+        var timer = setTimeout(function(){
+          if(settled) return;
+          settled = true;
+          try{ reader.cancel(); }catch(e){}
+          reject(new Error('drive-timeout'));
+        }, DRIVE_DOWNLOAD_STALL_MS);
+        reader.read().then(function(res){
+          if(settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(res);
+        }, function(){
+          if(settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(new Error('drive-network'));
+        });
+      }).then(function(res){
+        if(res.done) return new Blob(chunks, { type: ctype || '' });
+        if(res.value){ chunks.push(res.value); received += res.value.byteLength || 0; }
+        if(onProgress) onProgress(received, len);
+        return pump();
+      });
+    }
+    return pump();
+  }
+  /* Download one Drive file's bytes for opening, with
+     progress. The body is checked against Content-Length
+     when the server sends one unencoded: a connection
+     that dies mid-body otherwise surfaces as a corrupt
+     file that only fails later, deep inside the session
+     restore, with a message that blames the file. A
+     failed, stalled or short download is retried with
+     backoff (three attempts in all) before the open is
+     given up — sized for a large file on a phone
+     connection, not a small one on a desk. An auth
+     failure is not retried here — driveFetch has already
+     spent its silent token refresh by then. */
+  function driveDownloadForOpen(f, attempt, onProgress){
+    return driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id) + '?alt=media', { timeout: 120000 }).then(function(r){
       if(!r.ok) throw new Error('drive-download');
       var len = parseInt(r.headers.get('Content-Length') || '', 10);
       var encoded = !!r.headers.get('Content-Encoding');
-      return r.blob().then(function(blob){
+      var bodyP = encoded
+        ? r.blob().then(function(blob){ if(onProgress) onProgress(blob.size, isNaN(len) ? null : len); return blob; })
+        : driveReadBodyProgress(r, isNaN(len) ? null : len, r.headers.get('Content-Type'), onProgress);
+      return bodyP.then(function(blob){
         if(!encoded && !isNaN(len) && len >= 0 && blob.size !== len) throw new Error('drive-truncated');
         return blob;
       });
     }).catch(function(err){
       if(err && err.message === 'drive-auth') throw err;
-      if(attempt >= 1) throw err;
-      return new Promise(function(res){ setTimeout(res, 900); }).then(function(){
-        return driveDownloadForOpen(f, attempt + 1);
+      if(attempt >= 2) throw err;
+      return driveDelay(driveBackoffMs(attempt + 1)).then(function(){
+        return driveDownloadForOpen(f, attempt + 1, onProgress);
       });
     });
+  }
+  /* the device cache's copy of a shelf file, when the
+     listing's size / modifiedTime say it is still the
+     file Drive holds: opening then needs no download at
+     all. Anything less certain resolves null and the
+     caller downloads as usual */
+  function driveCacheLookupFile(f){
+    if(!f || !f.id || f.size == null || f.size === '' || !f.modifiedTime) return Promise.resolve(null);
+    return driveCacheGet(f.id).then(function(rec){
+      if(rec && rec.blob && String(rec.size) === String(f.size) && rec.modifiedTime === f.modifiedTime) return rec.blob;
+      return null;
+    }, function(){ return null; });
+  }
+  function driveCacheStoreFile(f, blob){
+    if(!f || !f.id || !blob) return;
+    driveCachePut({ driveId: f.id, name: f.name || '', size: String(blob.size), modifiedTime: f.modifiedTime || null, blob: blob, isBody: !!driveBodyIdSet[f.id], cachedAt: Date.now() });
   }
   function driveOpenFile(f){
     if(!driveConnected()){
       toast('連携の有効期限が切れています。もう一度連携してください。');
       return;
     }
+    driveSuppressUpload = true;
+    /* a cancelled restore leaves the flag set; clear it
+       after a while so one later genuine open is never
+       silently skipped (a missed suppression is harmless
+       anyway — the same-name update cannot duplicate) */
+    setTimeout(function(){ driveSuppressUpload = false; }, 5 * 60 * 1000);
     toast('ドライブから読み込んでいます…');
-    driveDownloadForOpen(f, 0).then(function(blob){
+    driveCacheLookupFile(f).then(function(cached){
+      if(cached) return cached;
+      var lastKey = -1;
+      return driveDownloadForOpen(f, 0, function(received, total){
+        var key, msg;
+        if(total && total > 0){
+          key = Math.floor(received / total * 100);
+          if(key === lastKey) return;
+          msg = 'ドライブから読み込んでいます…（' + key + '%）';
+        } else {
+          key = Math.floor(received / 524288);
+          if(key === lastKey) return;
+          msg = 'ドライブから読み込んでいます…（' + (received / 1048576).toFixed(1) + ' MB）';
+        }
+        lastKey = key;
+        toast(msg);
+      }).then(function(blob){
+        driveCacheStoreFile(f, blob);
+        return blob;
+      });
+    }).then(function(blob){
       var file = new File([blob], f.name || 'drive-file', { type: f.mimeType || blob.type || '' });
-      driveSuppressUpload = true;
-      /* a cancelled restore leaves the flag set; clear it
-         after a while so one later genuine open is never
-         silently skipped (a missed suppression is harmless
-         anyway — the same-name update cannot duplicate) */
-      setTimeout(function(){ driveSuppressUpload = false; }, 5 * 60 * 1000);
       setDrawer(false);
       closeLibraryPage();
       if(/\.json$/i.test(file.name)) loadSessionFile(file);
       else handleFiles([file], 'replace');
     }, function(err){
+      driveSuppressUpload = false;
       if(err && err.message === 'drive-auth') toast('連携の有効期限が切れました。もう一度連携してください。');
       else toast('ドライブから開けませんでした。');
     });
+  }
+  /* fill in the bodies a split-format session JSON only
+     references, so restoreSession can run on the result:
+     a Drive body comes from this device's cache when its
+     live size / modifiedTime still match the cached copy
+     (checked with one small metadata call per body), and
+     is downloaded — with progress — when they do not; a
+     device body comes from the library's body store. A
+     body that cannot be produced rejects with
+     'session-body', so the caller can say the work's own
+     file is fine but its source files could not be
+     fetched. Self-contained entries (the older format's
+     embedded data, or a blob already attached) are left
+     exactly as they are */
+  function resolveSessionBodies(data, onProgress){
+    var chain = Promise.resolve();
+    (data.files || []).forEach(function(fe){
+      if(fe.blob || fe.data) return;
+      if(fe.driveId){
+        chain = chain.then(function(){
+          return driveFetchBodyFile(fe, onProgress).then(function(blob){ fe.blob = blob; });
+        });
+      } else if(fe.localBodyId){
+        chain = chain.then(function(){
+          return libIdbBodyGet(fe.localBodyId).then(function(brec){
+            if(!brec || !brec.blob) throw new Error('session-body');
+            fe.blob = brec.blob;
+          });
+        });
+      } else {
+        chain = chain.then(function(){ throw new Error('session-body'); });
+      }
+    });
+    return chain.then(function(){ return data; });
+  }
+  function driveFetchBodyFile(fe, onProgress){
+    if(fe.driveId) driveBodyIdSet[fe.driveId] = true;
+    var metaP = driveConnected()
+      ? driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(fe.driveId) + '?fields=' + encodeURIComponent('size,modifiedTime')).then(function(m){ return m; }, function(){ return null; })
+      : Promise.resolve(null);
+    return metaP.then(function(meta){
+      return driveCacheGet(fe.driveId).then(function(rec){
+        if(rec && rec.blob){
+          if(meta && String(rec.size) === String(meta.size) && rec.modifiedTime === meta.modifiedTime) return rec.blob;
+          if(!meta && fe.driveSize != null && Number(rec.size) === Number(fe.driveSize)) return rec.blob;
+        }
+        return driveDownloadForOpen({ id: fe.driveId, name: fe.driveName || fe.name || '' }, 0, onProgress).then(function(blob){
+          driveCachePut({ driveId: fe.driveId, name: fe.driveName || fe.name || '', size: String(blob.size), modifiedTime: meta ? (meta.modifiedTime || null) : null, blob: blob, isBody: true, cachedAt: Date.now() });
+          return blob;
+        });
+      }, function(){
+        return driveDownloadForOpen({ id: fe.driveId, name: fe.driveName || fe.name || '' }, 0, onProgress);
+      });
+    });
+  }
+  /* a file's bytes without progress or fanfare (the
+     delete flow reads the item's own small JSON this
+     way): the device cache first, a plain download
+     otherwise */
+  function driveDownloadQuiet(f){
+    return driveCacheLookupFile(f).then(function(cached){
+      if(cached) return cached;
+      return driveDownloadForOpen(f, 0, null);
+    });
+  }
+  /* every body id still referenced by the folder's OTHER
+     session JSONs — the reference check a delete runs
+     before removing a body, so a body shared with
+     another work (or with the autosave file) is never
+     pulled from under it. Only small JSONs are read: a
+     self-contained JSON (the older format) references no
+     bodies by construction, and those are exactly the
+     ones too large to be worth downloading for a scan */
+  function driveReferencedBodyIds(exceptId){
+    return driveEnsureFolder().then(function(folderId){
+      var q = "'" + folderId + "' in parents and trashed = false";
+      return driveApiJson(DRIVE_API + '/files?q=' + encodeURIComponent(q) + '&pageSize=1000&fields=' + encodeURIComponent('files(id,name,size)'));
+    }).then(function(data){
+      var used = {};
+      var chain = Promise.resolve();
+      ((data && data.files) || []).forEach(function(jf){
+        if(!/\.json$/i.test(jf.name || '') || jf.id === exceptId) return;
+        if(jf.size != null && jf.size !== '' && Number(jf.size) > 16 * 1024 * 1024) return;
+        chain = chain.then(function(){
+          return driveDownloadQuiet(jf).then(function(blob){
+            return blob.text();
+          }).then(function(text){
+            var parsed = null;
+            try{ parsed = JSON.parse(text); }catch(e){ parsed = null; }
+            if(parsed && Array.isArray(parsed.files)){
+              parsed.files.forEach(function(fe){ if(fe && fe.driveId) used[fe.driveId] = true; });
+            }
+          }, function(){});
+        });
+      });
+      return chain.then(function(){ return used; });
+    });
+  }
+  /* the bodies a split-format item references that
+     NOTHING else references any more — collected BEFORE
+     the item itself is deleted (its JSON is the only
+     place the references live), and deleted only after
+     the item's own delete has landed, so a failed item
+     delete never strands a live item without its
+     bodies. Best-effort: any failure collects nothing */
+  function driveCollectDeletableBodies(f){
+    if(!/\.json$/i.test(f.name || '')) return Promise.resolve([]);
+    return driveDownloadQuiet(f).then(function(blob){
+      return blob.text();
+    }).then(function(text){
+      var data = null;
+      try{ data = JSON.parse(text); }catch(e){ data = null; }
+      if(!data || !Array.isArray(data.files)) return [];
+      var bodyIds = [];
+      data.files.forEach(function(fe){ if(fe && fe.driveId) bodyIds.push(fe.driveId); });
+      if(!bodyIds.length) return [];
+      return driveReferencedBodyIds(f.id).then(function(stillUsed){
+        return bodyIds.filter(function(bid){ return !stillUsed[bid]; });
+      });
+    }).then(function(ids){ return ids || []; }, function(){ return []; });
+  }
+  /* delete collected bodies (the body set follows its
+     item the way the cover sidecar already does);
+     best-effort per body */
+  function driveDeleteBodiesByIds(bodyIds, permanent){
+    var chain = Promise.resolve();
+    (bodyIds || []).forEach(function(bid){
+      chain = chain.then(function(){
+        return driveDeleteFileById(bid, permanent).then(function(){
+          delete driveBodyIdSet[bid];
+          driveCacheDelete(bid);
+        }, function(){});
+      });
+    });
+    return chain;
   }
   /* delete one Drive file by id only — trash (recoverable
      in Drive) or permanent. Nothing here ever downloads or
@@ -14815,9 +15325,14 @@
       return;
     }
     askYesNo('「' + (libraryDisplayName(f.name) || '') + '」を削除しますか？', function(){
-      driveDeleteFileById(f.id, false).then(function(){
-        return driveDeleteSidecarFor(f, false);
+      driveCollectDeletableBodies(f).then(function(bodyIds){
+        return driveDeleteFileById(f.id, false).then(function(){
+          return driveDeleteSidecarFor(f, false);
+        }).then(function(){
+          return driveDeleteBodiesByIds(bodyIds, false);
+        });
       }).then(function(){
+        driveCacheDelete(f.id);
         toast('ゴミ箱に入れました。');
         driveRefreshLibrary();
       }, function(err){
@@ -14825,9 +15340,14 @@
         driveRefreshLibrary();
       });
     }, { yesText: 'ゴミ箱に入れる', noText: 'キャンセル', altText: '完全に削除', onAlt: function(){
-      driveDeleteFileById(f.id, true).then(function(){
-        return driveDeleteSidecarFor(f, true);
+      driveCollectDeletableBodies(f).then(function(bodyIds){
+        return driveDeleteFileById(f.id, true).then(function(){
+          return driveDeleteSidecarFor(f, true);
+        }).then(function(){
+          return driveDeleteBodiesByIds(bodyIds, true);
+        });
       }).then(function(){
+        driveCacheDelete(f.id);
         toast('完全に削除しました。');
         driveRefreshLibrary();
       }, function(err){
@@ -14837,25 +15357,33 @@
     } });
   }
 
-  /* ----- autosave to drive -----
-     The same session JSON the manual save and the IndexedDB
-     autosave carry, assembled the same streaming way (one
-     source file's base64 at a time). Where it lands depends
-     on the work: a work backed by a library JSON item (one
-     was opened, from the shelf or from disk) has THAT file
-     updated in place by driveSyncLibrarySession, and the
-     separate autosave file is not written for it at all;
-     any other work is mirrored under the fixed name
-     「autosave_DegiAnkiConfig.json」, each mirror overwriting
-     the last instead of piling up copies. Runs on a slow
-     beat plus when the tab goes hidden, and only while a
-     token is live; a failure just waits for the next beat. */
-  function buildSessionJsonBlob(){
-    var entries = collectSessionEntries();
-    var headJson = JSON.stringify({
+  /* ----- session JSON, split format (version 2) -----
+     What the libraries (Drive and この端末) and the drive
+     autosave store is no longer a self-contained file:
+     the source files (本体) live as their own files /
+     records, stored raw, and the session JSON carries
+     only the annotations (marks, greens, pens,
+     conversions, tags, settings, page state) plus, per
+     source file, a reference to its body — a Drive file
+     id, or a device body-record id. The JSON stays small
+     however large the sources are, so an autosave beat
+     whose only changes are annotations rewrites just the
+     JSON (a body is re-stored only when it is new or its
+     size changed), and opening a work reads a small JSON
+     plus the bodies themselves — no giant base64 string
+     is built, parsed or decoded anywhere. The manual
+     作業ファイル save keeps the older self-contained
+     format (version 1, sources embedded as base64): an
+     exported file has to travel on its own.
+     restoreSession accepts both — a version-1 entry's
+     embedded data decodes as before, and a version-2
+     entry's reference is resolved to a blob by
+     resolveSessionBodies before the restore runs. */
+  function sessionHeadObject(){
+    return {
       app: 'red-sheet-app',
       type: 'session',
-      version: 1,
+      version: 2,
       savedAt: new Date().toISOString(),
       currentPageIdx: currentPageIdx,
       counters: { nextId: nextId, nextMarkId: nextMarkId, nextGreenId: nextGreenId, nextPenId: nextPenId },
@@ -14866,47 +15394,169 @@
       tags: workTagObjects(),
       sharedSheets: sharedSheets ? cloneSheets(sharedSheets) : null,
       sharedSelectedId: (sharedSelectedId != null ? sharedSelectedId : null)
-    });
-    var parts = [headJson.slice(0, -1) + ',"files":['];
-    var chain = Promise.resolve();
-    entries.forEach(function(en, idx){
-      chain = chain.then(function(){
-        var meta = JSON.stringify({ id: en.id, kind: en.kind, name: en.name, mime: en.mime });
-        parts.push((idx ? ',' : '') + meta.slice(0, -1) + ',"data":"');
-        return pushEntryBase64Parts(en, parts).then(function(){ parts.push('"}'); });
-      });
-    });
-    return chain.then(function(){
-      parts.push('],"pages":' + JSON.stringify(buildSessionPages()) + '}');
+    };
+  }
+  /* run fn over the work's collected source entries,
+     with the pages' entry tags in place; the tags are
+     consumed by finishSessionJsonBlob inside fn, and are
+     cleared when fn's promise settles either way */
+  function withSessionEntries(fn){
+    var entries = collectSessionEntries();
+    var p;
+    try{ p = fn(entries); }
+    catch(e){ clearSessTags(); return Promise.reject(e); }
+    return Promise.resolve(p).then(function(v){
       clearSessTags();
-      return new Blob(parts, { type: 'application/json' });
-    }).catch(function(err){
+      return v;
+    }, function(err){
       clearSessTags();
       throw err;
     });
   }
-  /* The two library registrations (Drive and この端末) both
-     fire for the same opened work, and each used to build
-     the session JSON from scratch — for a large PDF that is
-     the whole source file encoded twice over, back to back,
-     right after the load. The builds are identical while
-     the work is unchanged (the autosave signature covers
-     everything the JSON is built from), so the sync paths
-     share one short-lived build through this wrapper; the
-     manual save keeps its own uncached path. */
-  var sessionJsonBlobCache = { sig: null, blob: null, at: 0 };
-  function buildSessionJsonBlobShared(){
+  /* assemble the annotation JSON once the caller holds a
+     reference for every entry: refList[i] belongs to
+     entries[i] and carries the fields that locate its
+     body ({driveId, driveName, driveSize} on Drive,
+     {localBodyId} on this device) */
+  function finishSessionJsonBlob(entries, refList){
+    var head = sessionHeadObject();
+    head.files = entries.map(function(en, i){
+      var fe = { id: en.id, kind: en.kind, name: en.name, mime: en.mime };
+      var ref = refList[i] || {};
+      Object.keys(ref).forEach(function(k){ fe[k] = ref[k]; });
+      return fe;
+    });
+    head.pages = buildSessionPages();
+    return new Blob([JSON.stringify(head)], { type: 'application/json' });
+  }
+  /* the bytes a body is stored as. A PDF goes through a
+     lossless structural re-save first — pdf-lib with
+     object streams: no content stream is decoded or
+     re-encoded and no image is recompressed, so the
+     rendered pages cannot change, only the container
+     shrinks — and the re-save is used only when it
+     actually comes out smaller; anything else, and any
+     PDF the re-save cannot handle, is stored exactly as
+     it is. (The page-range extraction at load time saves
+     the same way, so an extracted body is already in
+     this shape and simply keeps it.) Memoised per source
+     blob, so an annotation-only beat does not re-run the
+     re-save on the same bytes */
+  var bodyBlobMemo = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+  function prepareBodyBlob(en){
+    return sessionEntryBlob(en).then(function(blob){
+      if(en.kind !== 'pdf' || !blob || blob.size < 131072) return blob;
+      if(bodyBlobMemo && bodyBlobMemo.has(blob)) return bodyBlobMemo.get(blob);
+      var p = losslessPdfResave(blob).then(function(out){
+        return (out && out.size && out.size < blob.size) ? out : blob;
+      }, function(){ return blob; });
+      if(bodyBlobMemo) bodyBlobMemo.set(blob, p);
+      return p;
+    });
+  }
+  function losslessPdfResave(blob){
+    return ensurePdfLib().then(function(){
+      return blob.arrayBuffer();
+    }).then(function(buf){
+      return PDFLib.PDFDocument.load(new Uint8Array(buf));
+    }).then(function(doc){
+      return doc.save({ useObjectStreams: true });
+    }).then(function(bytes){
+      return (bytes && bytes.length) ? new Blob([bytes], { type: 'application/pdf' }) : null;
+    });
+  }
+  /* ----- autosave to drive -----
+     Where the built JSON lands depends on the work: a
+     work backed by a library JSON item (one was opened,
+     from the shelf or from disk) has THAT file updated in
+     place by driveSyncLibrarySession, and the separate
+     autosave file is not written for it at all; any other
+     work is mirrored under the fixed name
+     「autosave_DegiAnkiConfig.json」, each mirror
+     overwriting the last instead of piling up copies.
+     Runs on a slow beat plus when the tab goes hidden,
+     and only while a token is live; a failure just waits
+     for the next beat. */
+  /* one source file's body on Drive, as its own raw file
+     in the folder — for a range-loaded PDF that is the
+     extracted pages-only PDF, which is exactly what the
+     pages' srcBlob already holds. An existing file with
+     the same name AND size is the same body and is
+     reused as-is: this find-or-reuse is what makes the
+     autosave differential, because an annotation-only
+     change then re-uploads nothing but the small JSON. A
+     name held by a different-sized file is sidestepped
+     with a size-suffixed name, so two different books
+     sharing a file name never overwrite each other */
+  function driveBodyAltName(name, size){
+    var dot = name.lastIndexOf('.');
+    if(dot > 0) return name.slice(0, dot) + '_' + size + name.slice(dot);
+    return name + '_' + size;
+  }
+  function driveEnsureBodyForBlob(name, blob){
+    return driveFindInFolder(name).then(function(found){
+      if(found && Number(found.size) === blob.size){
+        driveCacheSeedBody(found.id, name, blob, found.modifiedTime || null);
+        return { driveId: found.id, driveName: name, driveSize: blob.size };
+      }
+      var upName = found ? driveBodyAltName(name, blob.size) : name;
+      var againP = found ? driveFindInFolder(upName) : Promise.resolve(null);
+      return againP.then(function(found2){
+        if(found2 && Number(found2.size) === blob.size){
+          driveCacheSeedBody(found2.id, upName, blob, found2.modifiedTime || null);
+          return { driveId: found2.id, driveName: upName, driveSize: blob.size };
+        }
+        return driveUpload(upName, blob, found2 ? found2.id : null).then(function(res){
+          var id = (res && res.id) || null;
+          if(id){
+            driveCacheSeedBody(id, upName, blob, (res && res.modifiedTime) || null);
+            return { driveId: id, driveName: upName, driveSize: blob.size };
+          }
+          return driveFindInFolder(upName).then(function(f3){
+            if(!f3) throw new Error('drive-upload-verify');
+            driveCacheSeedBody(f3.id, upName, blob, f3.modifiedTime || null);
+            return { driveId: f3.id, driveName: upName, driveSize: blob.size };
+          });
+        });
+      });
+    });
+  }
+  function driveEnsureBodies(entries){
+    var refs = new Array(entries.length);
+    var chain = Promise.resolve();
+    entries.forEach(function(en, i){
+      chain = chain.then(function(){
+        return prepareBodyBlob(en).then(function(blob){
+          return driveEnsureBodyForBlob(en.name, blob);
+        }).then(function(ref){ refs[i] = ref; });
+      });
+    });
+    return chain.then(function(){ return refs; });
+  }
+  /* the current work as a Drive-ready split session
+     JSON: bodies ensured first (uploaded only when new
+     or changed), then the small annotation JSON built
+     over their references. Short-lived cache, keyed by
+     the autosave signature, so the library sync and the
+     autosave mirror that fire back to back for the same
+     opened work share one build — bodies and all */
+  var driveSessionBlobCache = { sig: null, blob: null, at: 0 };
+  function driveBuildSessionBlob(){
     var sig = null;
     try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
-    if(sig && sessionJsonBlobCache.sig === sig && sessionJsonBlobCache.blob &&
-       (Date.now() - sessionJsonBlobCache.at) < 60000){
-      return Promise.resolve(sessionJsonBlobCache.blob);
+    if(sig && driveSessionBlobCache.sig === sig && driveSessionBlobCache.blob &&
+       (Date.now() - driveSessionBlobCache.at) < 60000){
+      return Promise.resolve(driveSessionBlobCache.blob);
     }
-    return buildSessionJsonBlob().then(function(blob){
+    return withSessionEntries(function(entries){
+      return driveEnsureBodies(entries).then(function(refs){
+        return finishSessionJsonBlob(entries, refs);
+      });
+    }).then(function(blob){
       if(sig){
-        sessionJsonBlobCache.sig = sig;
-        sessionJsonBlobCache.blob = blob;
-        sessionJsonBlobCache.at = Date.now();
+        driveSessionBlobCache.sig = sig;
+        driveSessionBlobCache.blob = blob;
+        driveSessionBlobCache.at = Date.now();
       }
       return blob;
     });
@@ -14931,7 +15581,7 @@
     var chain = Promise.resolve();
     if(!libraryBacked){
       chain = chain.then(function(){
-        return buildSessionJsonBlobShared().then(function(blob){
+        return driveBuildSessionBlob().then(function(blob){
           return driveFindInFolder(DRIVE_AUTOSAVE_NAME).then(function(found){
             return driveUpload(DRIVE_AUTOSAVE_NAME, blob, found ? found.id : null);
           });
@@ -16408,6 +17058,10 @@
         || (driveLibNameTaken(joined, f.id) ? '同じ名前のファイルがすでにあります。' : null);
     }, function(newName){
       if(newName === f.name) return;
+      /* the item's bodies need no rename of their own:
+         the JSON references them by Drive file id, which
+         a rename does not change — the set (JSON, cover
+         sidecar, bodies) stays together by construction */
       if(!driveLibCache){
         /* no cached listing to update optimistically (the
            shelf was rendered without one): fall back to the
@@ -16430,6 +17084,10 @@
         }).then(function(){
           return driveRenameThumbSidecar(fbOldName, newName, null);
         }).then(function(){
+          /* the open work's sync target follows its item's
+             new name, so the beat keeps writing to the
+             renamed file instead of recreating the old one */
+          if(driveLibraryName === fbOldName) driveLibraryName = newName;
           toast('名前を変更しました。');
           driveRefreshLibrary();
         }, function(){
@@ -16476,6 +17134,7 @@
       }).then(function(){
         return driveRenameThumbSidecar(oldName, newName, sidecar);
       }).then(function(){
+        if(driveLibraryName === oldName) driveLibraryName = newName;
         toast('名前を変更しました。');
         /* a sidecar the cache never held cannot be
            renamed in the cache: refetch once so the
@@ -16508,6 +17167,7 @@
   /* ----- この端末 shelf (IndexedDB) ----- */
   var LIB_DB_NAME = 'redsheet-library-v1';
   var LIB_STORE_NAME = 'files';
+  var LIB_BODY_STORE_NAME = 'bodies'; // split-format source bodies, one record per (item, source file); added in DB version 2 — older records keep their embedded form and stay readable
   var libDbPromise = null;
   var localLibSuppress = false; // true while opening a file FROM this shelf
   function libOpenDb(){
@@ -16515,10 +17175,12 @@
     if(libDbPromise) return libDbPromise;
     libDbPromise = new Promise(function(resolve, reject){
       var req = null;
-      try{ req = indexedDB.open(LIB_DB_NAME, 1); }
+      try{ req = indexedDB.open(LIB_DB_NAME, 2); }
       catch(e){ reject(e); return; }
       req.onupgradeneeded = function(){
-        try{ req.result.createObjectStore(LIB_STORE_NAME, { keyPath: 'id' }); }catch(e){}
+        var db = req.result;
+        try{ if(!db.objectStoreNames.contains(LIB_STORE_NAME)) db.createObjectStore(LIB_STORE_NAME, { keyPath: 'id' }); }catch(e){}
+        try{ if(!db.objectStoreNames.contains(LIB_BODY_STORE_NAME)) db.createObjectStore(LIB_BODY_STORE_NAME, { keyPath: 'id' }); }catch(e){}
       };
       req.onsuccess = function(){ resolve(req.result); };
       req.onerror = function(){ reject(req.error || new Error('idb')); };
@@ -16554,21 +17216,78 @@
       });
     });
   }
+  /* ----- the body store: a split-format item's source
+     files, one Blob record each, keyed by the id the
+     item's JSON references (item record id + ':' + the
+     entry's id) ----- */
+  function libIdbBodyPut(rec){
+    return libOpenDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var rq = db.transaction(LIB_BODY_STORE_NAME, 'readwrite').objectStore(LIB_BODY_STORE_NAME).put(rec);
+        rq.onsuccess = function(){ resolve(); };
+        rq.onerror = function(){ reject(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  function libIdbBodyGet(id){
+    if(!id) return Promise.resolve(null);
+    return libOpenDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var rq = db.transaction(LIB_BODY_STORE_NAME, 'readonly').objectStore(LIB_BODY_STORE_NAME).get(id);
+        rq.onsuccess = function(){ resolve(rq.result || null); };
+        rq.onerror = function(){ reject(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  function libIdbBodyDelete(id){
+    return libOpenDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var rq = db.transaction(LIB_BODY_STORE_NAME, 'readwrite').objectStore(LIB_BODY_STORE_NAME).delete(id);
+        rq.onsuccess = function(){ resolve(); };
+        rq.onerror = function(){ reject(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  function libIdbBodyAll(){
+    return libOpenDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var rq = db.transaction(LIB_BODY_STORE_NAME, 'readonly').objectStore(LIB_BODY_STORE_NAME).getAll();
+        rq.onsuccess = function(){ resolve(rq.result || []); };
+        rq.onerror = function(){ reject(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  /* an item's bodies leave with the item (they are keyed
+     under its record id); best-effort per body */
+  function libIdbDeleteBodiesFor(itemId){
+    var prefix = itemId + ':';
+    return libIdbBodyAll().then(function(recs){
+      var chain = Promise.resolve();
+      (recs || []).forEach(function(r){
+        if(r && typeof r.id === 'string' && r.id.indexOf(prefix) === 0){
+          chain = chain.then(function(){ return libIdbBodyDelete(r.id); });
+        }
+      });
+      return chain;
+    }, function(){});
+  }
   /* ----- automatic library registration on open -----
      Mirrors the drive library exactly (see the drive
      section's own note): this shelf's canonical form is
      also the 作業ファイル (session JSON). Opening a PDF /
-     画像 registers the CURRENT WORK as one JSON — the same
-     format as a manual session save, with the source files
-     embedded and every annotation (印・緑マーカー・ペン・
-     変換) included — named after the original file
+     画像 registers the CURRENT WORK in the split format —
+     the source files as raw body records of their own,
+     and one small annotation JSON (every annotation —
+     印・緑マーカー・ペン・変換 — included, the sources
+     only referenced) — named after the original file
      (sessionConfigFilename: 教科書.pdf →
      教科書_DegiAnkiConfig.json). Opening a session JSON
      keeps that file's own name as the library name. The
      record keeps the JSON itself as its blob (mime
      application/json), so opening it from the shelf routes
-     through loadSessionFile and the annotations come back
-     with it. Files opened FROM this shelf skip the
+     through loadSessionFile, which resolves the body
+     references back to blobs, and the annotations come
+     back with it. Files opened FROM this shelf skip the
      immediate write (their content is already here), but
      the library name is still recorded, so later edits
      sync back into the same record on the autosave beat
@@ -16662,9 +17381,7 @@
     localLibraryBusy = true;
     localLibraryBusySince = Date.now();
     var libName = localLibraryName;
-    return buildSessionJsonBlobShared().then(function(blob){
-      return localLibPutSession(libName, blob);
-    }).then(function(){
+    return localLibStoreSession(libName).then(function(){
       if(localLibraryName === libName) localLibrarySig = sig;
       /* the records on disk changed under the shelf: drop
          the cached read so the next render re-reads them */
@@ -16680,12 +17397,21 @@
       return result;
     });
   }
-  /* write one session JSON into the shelf under its library
-     name: the same-named record is updated in place, never
-     duplicated. The record is stored first and its cover
-     rendered after, so a cover failure never loses the
-     work itself. */
-  function localLibPutSession(name, blob){
+  /* store the current work in the shelf under its library
+     name, in the split format: the source bodies go to
+     the body store as raw Blob records (keyed under this
+     record's id, so a rename never orphans them), and the
+     item record itself keeps only the small annotation
+     JSON referencing them. The same-named record is
+     updated in place, never duplicated. Bodies are
+     differential: a body whose size matches the last
+     store (rec.bodyMeta) is not written again, so an
+     annotation-only beat touches just the JSON record;
+     a body whose entry has left the work is removed.
+     The record is stored first and its cover rendered
+     after, so a cover failure never loses the work
+     itself. */
+  function localLibStoreSession(name){
     return libIdbAll().then(function(recs){
       var found = null;
       recs.forEach(function(r){ if(r.name === name) found = r; });
@@ -16694,27 +17420,61 @@
         name: name,
         thumb: null
       };
-      rec.mime = 'application/json';
-      rec.size = blob.size;
-      rec.addedAt = Date.now();
-      rec.blob = blob;
-      /* the record mirrors the work's library tags beside
-         the JSON that carries them, so the shelf can draw
-         the chips and filter without reading the blob */
-      rec.tags = workTags.slice();
-      var hadThumb = !!rec.thumb;
-      return libIdbPut(rec).then(function(){
-        /* a saved cover is reused, not re-generated: only a
-           record with no cover yet gets one rendered (once)
-           from the work's first page and stored — the same
-           first-page render the drive side saves as the
-           item's cover */
-        if(hadThumb) return null;
-        return driveMakeFirstPageThumb().then(function(thumb){
-          if(thumb){ rec.thumb = thumb; return libIdbPut(rec); }
-        }, function(){});
+      return withSessionEntries(function(entries){
+        var bodyMeta = rec.bodyMeta || {};
+        var refs = entries.map(function(en){ return { localBodyId: rec.id + ':' + en.id }; });
+        var chain = Promise.resolve();
+        entries.forEach(function(en, i){
+          chain = chain.then(function(){
+            return prepareBodyBlob(en).then(function(blob){
+              if(bodyMeta[en.id] === blob.size) return null;
+              bodyMeta[en.id] = blob.size;
+              return libIdbBodyPut({ id: refs[i].localBodyId, blob: blob });
+            });
+          });
+        });
+        return chain.then(function(){
+          /* bodies of entries the work no longer has are
+             removed, so the store holds exactly the
+             current work's sources */
+          return libIdbBodyAll().then(function(bodies){
+            var keep = {};
+            refs.forEach(function(r){ keep[r.localBodyId] = true; });
+            var prefix = rec.id + ':';
+            var delChain = Promise.resolve();
+            (bodies || []).forEach(function(b){
+              if(b && typeof b.id === 'string' && b.id.indexOf(prefix) === 0 && !keep[b.id]){
+                delChain = delChain.then(function(){ return libIdbBodyDelete(b.id); });
+              }
+            });
+            return delChain;
+          }, function(){});
+        }).then(function(){
+          var blob = finishSessionJsonBlob(entries, refs);
+          rec.mime = 'application/json';
+          rec.size = blob.size;
+          rec.addedAt = Date.now();
+          rec.blob = blob;
+          rec.bodyMeta = bodyMeta;
+          /* the record mirrors the work's library tags beside
+             the JSON that carries them, so the shelf can draw
+             the chips and filter without reading the blob */
+          rec.tags = workTags.slice();
+          var hadThumb = !!rec.thumb;
+          return libIdbPut(rec).then(function(){
+            /* a saved cover is reused, not re-generated: only a
+               record with no cover yet gets one rendered (once)
+               from the work's first page and stored — the same
+               first-page render the drive side saves as the
+               item's cover */
+            if(hadThumb) return null;
+            return driveMakeFirstPageThumb().then(function(thumb){
+              if(thumb){ rec.thumb = thumb; return libIdbPut(rec); }
+            }, function(){});
+          });
+        });
       });
-    }, function(){});
+    });
   }
   /* the beat that keeps the open work's library record up
      to date, mirroring driveAutosaveTick: a slow interval
@@ -16973,13 +17733,49 @@
       if(rec) doLocalDriveSync(rec);
     }, function(){});
   }
+  /* a shelf record's JSON made Drive-ready: a split
+     record references this device's body records, which
+     mean nothing on Drive — the bodies are uploaded as
+     Drive body files first and the references rewritten
+     to their Drive ids, so the synced item opens on any
+     device. A self-contained record (the older format)
+     uploads exactly as it is */
+  function localRecBlobForDrive(rec){
+    if(!rec || !rec.blob || typeof rec.blob.text !== 'function') return Promise.resolve(rec ? rec.blob : null);
+    return rec.blob.text().then(function(text){
+      var data = null;
+      try{ data = JSON.parse(text); }catch(e){ data = null; }
+      if(!data || !Array.isArray(data.files)) return rec.blob;
+      var needs = data.files.some(function(fe){ return fe && fe.localBodyId; });
+      if(!needs) return rec.blob;
+      var chain = Promise.resolve();
+      data.files.forEach(function(fe){
+        if(!fe || !fe.localBodyId) return;
+        chain = chain.then(function(){
+          return libIdbBodyGet(fe.localBodyId).then(function(brec){
+            if(!brec || !brec.blob) throw new Error('session-body');
+            return driveEnsureBodyForBlob(fe.name, brec.blob).then(function(ref){
+              fe.driveId = ref.driveId;
+              fe.driveName = ref.driveName;
+              fe.driveSize = ref.driveSize;
+              delete fe.localBodyId;
+            });
+          });
+        });
+      });
+      return chain.then(function(){
+        return new Blob([JSON.stringify(data)], { type: 'application/json' });
+      });
+    });
+  }
   function doLocalDriveSync(rec){
     if(localDriveSyncBusy && !driveBusyStuck(localDriveSyncBusySince)) return;
     localDriveSyncBusy = true;
     localDriveSyncBusySince = Date.now();
     toast('Googleドライブに同期しています…');
     var name = rec.name;
-    driveFindInFolder(name).then(function(found){
+    localRecBlobForDrive(rec).then(function(blob){
+      return driveFindInFolder(name).then(function(found){
       /* same name already on Drive → that file is the
          target; only when the folder has none does the
          id a previous sync remembered get a say (its
@@ -16987,7 +17783,7 @@
          the upload's metadata puts this item's name back
          on it) */
       var targetId = found ? found.id : (rec.driveId || null);
-      return driveUpload(name, rec.blob, targetId).then(function(res){
+      return driveUpload(name, blob, targetId).then(function(res){
         var newId = (res && res.id) || targetId;
         var coverDone = rec.thumb
           ? driveUploadCoverFor({ name: name }, rec.thumb).then(function(){}, function(){})
@@ -17018,6 +17814,7 @@
       toast('同期できませんでした。' + (err ? '理由：' + driveErrorJa(err) : ''));
       syncDriveUI();
     });
+    });
   }
   function localShelfCardEl(rec){
     var built = libCardEl(rec.name, rec.mime, localThumbUrl(rec),
@@ -17026,6 +17823,9 @@
       function(){
         askYesNo('「' + (libraryDisplayName(rec.name) || '') + '」をこの端末から削除しますか？', function(){
           libIdbDelete(rec.id).then(function(){
+            /* the item's bodies leave with it */
+            return libIdbDeleteBodiesFor(rec.id);
+          }).then(function(){
             /* a deleted record stops being the open work's
                sync target, so the beat does not write the
                work straight back under the same name */
