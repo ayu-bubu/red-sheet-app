@@ -2617,7 +2617,7 @@
     <p class="autosave-time" id="menuAutosaveTime" hidden>
       <span id="menuAutosaveTimeText"></span>
     </p>
-    <p class="version-label" id="menuVersion">indev 2.7</p>
+    <p class="version-label" id="menuVersion">indev 2.9</p>
   </div>
 
   <div class="drawer-view" id="view-file" hidden>
@@ -3089,7 +3089,7 @@
   <div class="drawer-view" id="view-about" hidden>
   <section class="card" aria-label="バージョン情報">
     <h3>バージョン情報</h3>
-    <p class="about-version" id="aboutVersion">indev 2.7</p>
+    <p class="about-version" id="aboutVersion">indev 2.9</p>
   </section>
   <section class="card" aria-label="プライバシーについて">
     <h3>プライバシーについて</h3>
@@ -13672,6 +13672,11 @@
   var driveLibrarySig = null;     // signature of the work last synced to driveLibraryName
   var driveLibraryBusy = false;
   var driveLastSyncError = null;  // the last library sync's failure name ('drive-quota' when the Drive is full), so the callers' toasts can name it
+  var driveLastSyncErrorObj = null; // that failure as the Error itself (status / Google reason attached), so the toasts and the status line can say WHY it failed — see driveErrorJa
+  var driveLibraryBusySince = 0;  // when the running library sync started; a latch far older than that is a hang, not a sync (see driveBusyStuck)
+  var driveAutosaveBusySince = 0; // same, for the autosave beat
+  var driveLibBusySince = 0;      // same, for the folder listing fetch (driveRefreshLibrary)
+  var driveUploadProgressAt = 0;  // last time any upload chunk / status answer came back; a busy latch is only "stuck" once this also goes quiet
 
   /* ----- file-name display / rename helpers -----
      The real file name always keeps its extension internally
@@ -13803,7 +13808,8 @@
         ? (autoDriveOn
             ? '連携中です。開いたファイルは作業ファイルとして「redsheet-web」フォルダに自動で保存されます。'
             : '連携中です。自動登録はオフのため、開いたファイルは自動では保存されません。') +
-          (driveLastSaveAt ? 'ドライブへの自動保存：' + fmtDateTime(driveLastSaveAt) + '。' : '')
+          (driveLastSaveAt ? 'ドライブへの自動保存：' + fmtDateTime(driveLastSaveAt) + '。' : '') +
+          (driveLastSyncErrorObj ? '直近の保存エラー：' + driveErrorJa(driveLastSyncErrorObj) + '。' : '')
         : (driveExpired ? '連携の有効期限が切れました。もう一度連携してください。' : '連携していません。');
     }
     /* the settings view's own 「Googleドライブ連携」 section
@@ -13961,12 +13967,17 @@
     return new Promise(function(resolve){
       driveRefreshWaiters = [resolve];
       var settled = false;
+      var before = driveToken;
       var finish = function(ok){
         if(settled) return;
         settled = true;
         settleDriveRefreshWaiters(ok);
       };
-      setTimeout(function(){ finish(!!driveToken); }, 15000);
+      /* the timer only counts the refresh as done when the
+         token actually CHANGED: settling true on the stale
+         token just spends the caller's one retry on a
+         second, guaranteed 401 */
+      setTimeout(function(){ finish(!!driveToken && driveToken !== before); }, 15000);
       driveWaitForGis(8).then(function(ok){
         if(!ok || !driveEnsureTokenClient()){ finish(false); return; }
         driveSilentRefresh = true;
@@ -13977,6 +13988,47 @@
   }
 
   /* ----- Drive API plumbing ----- */
+  /* fetch with a hard timeout. A plain fetch on a phone can
+     stay pending effectively forever — the connection drops
+     silently, or iOS suspends the page mid-request — and
+     every drive flow above this layer waits on the promise:
+     one stalled request used to latch the library sync /
+     autosave / 同期 busy flags for the rest of the session,
+     after which saves reported failure (the sync's early
+     return) and the 同期 button did literally nothing (its
+     own latched flag). A timeout turns the stall into an
+     ordinary rejection the callers already handle: the
+     upload engine resumes from the server's held offset,
+     the API calls fail with a nameable reason. Rejects with
+     Error('drive-timeout') on a timeout and
+     Error('drive-network') on any other fetch failure, so
+     driveErrorJa can say which it was. */
+  function driveFetchRaw(url, init, timeoutMs){
+    return new Promise(function(resolve, reject){
+      var settled = false;
+      var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function(){
+        if(settled) return;
+        settled = true;
+        if(ctrl){ try{ ctrl.abort(); }catch(e){} }
+        reject(new Error('drive-timeout'));
+      }, timeoutMs || 30000);
+      var init2 = {};
+      Object.keys(init || {}).forEach(function(k){ init2[k] = init[k]; });
+      if(ctrl) init2.signal = ctrl.signal;
+      fetch(url, init2).then(function(r){
+        if(settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(r);
+      }, function(err){
+        if(settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(err && err.name === 'AbortError' ? 'drive-timeout' : 'drive-network'));
+      });
+    });
+  }
   function driveFetch(url, opts, retried){
     opts = opts || {};
     var headers = {};
@@ -13985,7 +14037,7 @@
     headers['Authorization'] = 'Bearer ' + driveToken;
     var init = { method: opts.method || 'GET', headers: headers };
     if(opts.body != null) init.body = opts.body;
-    return fetch(url, init).then(function(r){
+    return driveFetchRaw(url, init, opts.timeout || 30000).then(function(r){
       if(r.status !== 401) return r;
       if(retried){ driveNoteExpiry(); throw new Error('drive-auth'); }
       return driveRefreshTokenSilent().then(function(ok){
@@ -13994,10 +14046,56 @@
       });
     });
   }
+  /* Google's error body ({error:{code,message,errors:[{reason}]}})
+     distilled to the parts a reader can act on / report */
+  function driveGoogleError(text){
+    try{
+      var j = JSON.parse(text || '');
+      var e = j && j.error;
+      if(!e) return null;
+      return {
+        reason: (e.errors && e.errors[0] && e.errors[0].reason) || '',
+        message: e.message || ''
+      };
+    }catch(err){ return null; }
+  }
+  /* one short Japanese phrase naming why a drive operation
+     failed, from the error the plumbing threw: the step,
+     plus the HTTP status and Google's own reason when the
+     server supplied them. Every drive failure toast and the
+     status line's 直近の保存エラー go through here, so a
+     reader's report says which step and what Google
+     answered, instead of a bare 「失敗しました」 */
+  function driveErrorJa(err){
+    if(!err) return '不明なエラーです';
+    var m = err.message || '';
+    if(m === 'drive-auth') return '連携の有効期限切れです';
+    if(m === 'drive-quota') return 'ドライブの空き容量が不足しています';
+    if(m === 'drive-timeout') return '通信がタイムアウトしました';
+    if(m === 'drive-network') return '通信エラーが発生しました';
+    var step = null;
+    if(m === 'drive-upload-init') step = 'アップロードの開始';
+    else if(m === 'drive-upload-body') step = 'アップロードの送信';
+    else if(m === 'drive-delete') step = '削除';
+    else if(m === 'drive-download') step = 'ダウンロード';
+    else if(m === 'drive-truncated') step = 'ダウンロード（途中で切れました）';
+    else if(m.indexOf('drive-http-') === 0) step = 'ドライブへのアクセス';
+    var status = err.driveStatus || (m.indexOf('drive-http-') === 0 ? m.slice('drive-http-'.length) : null);
+    var out = step ? step + 'に失敗しました' : '処理に失敗しました';
+    if(status) out += '（エラー ' + status + (err.driveReason ? '：' + err.driveReason : '') + '）';
+    return out;
+  }
   function driveApiJson(url, opts){
     return driveFetch(url, opts).then(function(r){
-      if(!r.ok) throw new Error('drive-http-' + r.status);
-      return r.json();
+      if(r.ok) return r.json();
+      return r.text().then(function(text){
+        if(r.status === 403 && /storageQuotaExceeded/i.test(text || '')) throw new Error('drive-quota');
+        var err = new Error('drive-http-' + r.status);
+        err.driveStatus = r.status;
+        var g = driveGoogleError(text);
+        if(g){ err.driveReason = g.reason; err.driveMessage = g.message; }
+        throw err;
+      }, function(){ throw new Error('drive-http-' + r.status); });
     });
   }
   /* the 「redsheet-web」 folder: found by name among the files
@@ -14036,7 +14134,27 @@
      chunk carries its Content-Range; a 308 answer reports
      through its Range header how many bytes the server
      actually holds, and the upload resumes from exactly
-     there; a chunk request that dies on the network is
+     there — when that header is readable from the page at
+     all (it is not CORS-safelisted and the endpoint does
+     not promise to expose it; driveUploadHeld returns null
+     then, and the chunk engine advances on the assumption
+     a cleanly-answered chunk landed whole, with completion
+     still gated on a real 200 / 201). The FINAL chunk is
+     the one exception to that assumption: when its answer
+     is not a real 200 / 201, the upload is not treated as
+     delivered — a session status query confirms how many
+     bytes the server actually holds and only the missing
+     part is resent (from the held offset when the Range
+     is readable; when it is not, the held count inside
+     the final chunk is pinned down by probing its
+     256KiB unit boundaries from the chunk's start — the
+     partially-delivered final chunk that used to fail
+     the save outright), and completion is confirmed only
+     by a real 200 / 201 afterwards. Every request in the
+     engine runs under a timeout (see driveFetchRaw), so a
+     connection that stalls silently becomes a resume
+     instead of a promise that never settles. A chunk
+     request that dies on the network is
      followed by a status query (an empty PUT whose
      Content-Range asks for the session's total) that learns
      that same offset before resuming, a few times over
@@ -14052,6 +14170,19 @@
      callers can say that instead of a bare failure. */
   var DRIVE_UPLOAD_CHUNK = 8 * 1024 * 1024; // a whole multiple of the protocol's 256KiB chunk unit
   var DRIVE_UPLOAD_MAX_RESUMES = 4;
+  var DRIVE_UPLOAD_CHUNK_TIMEOUT = 180000; // one chunk PUT may take this long before it counts as stalled and the resume path takes over
+  var DRIVE_UPLOAD_QUERY_TIMEOUT = 30000;  // the session status query
+  /* a busy latch whose operation has made no upload
+     progress for this long is a hang, not a sync: the
+     latch is broken so one stalled attempt can never mute
+     every later save and 同期 tap for the rest of the
+     session (the flags used to reset only when their
+     promise settled, and a stalled fetch never settles) */
+  var DRIVE_BUSY_STUCK_MS = 5 * 60 * 1000;
+  function driveBusyStuck(since){
+    if(!since) return false;
+    return (Date.now() - Math.max(since, driveUploadProgressAt)) > DRIVE_BUSY_STUCK_MS;
+  }
   function driveUpload(name, blob, fileId){
     blob = blob || new Blob([]);
     return driveEnsureFolder().then(function(folderId){
@@ -14059,6 +14190,7 @@
       var url = DRIVE_UPLOAD_API + '/files' + (fileId ? '/' + encodeURIComponent(fileId) : '') + '?uploadType=resumable';
       return driveFetch(url, {
         method: fileId ? 'PATCH' : 'POST',
+        timeout: 60000,
         headers: {
           'Content-Type': 'application/json; charset=UTF-8',
           'X-Upload-Content-Type': blob.type || 'application/octet-stream',
@@ -14068,88 +14200,250 @@
       }).then(function(r){
         if(!r.ok) return driveUploadFail(r, 'drive-upload-init');
         var loc = r.headers.get('Location');
-        if(!loc) throw new Error('drive-upload-init');
-        return driveUploadChunks(loc, blob, 0, 0);
+        if(!loc){
+          var noLoc = new Error('drive-upload-init');
+          noLoc.driveStatus = r.status;
+          noLoc.driveReason = 'no-location';
+          throw noLoc;
+        }
+        driveUploadProgressAt = Date.now();
+        return driveUploadChunks(loc, blob, 0, 0, 0);
       });
     });
   }
   /* read a failed response's body once and throw the error
      the status deserves: the storage quota gets its own
-     name, everything else the caller's step name */
+     name, everything else the caller's step name — with
+     the HTTP status and Google's own reason / message
+     attached, so the failure display can name them
+     (see driveErrorJa) instead of a bare step name */
   function driveUploadFail(r, step){
     return r.text().then(function(text){
       if(r.status === 403 && /storageQuotaExceeded/i.test(text || '')) throw new Error('drive-quota');
-      throw new Error(step);
-    }, function(){ throw new Error(step); });
+      var err = new Error(step);
+      err.driveStatus = r.status;
+      var g = driveGoogleError(text);
+      if(g){ err.driveReason = g.reason; err.driveMessage = g.message; }
+      throw err;
+    }, function(){
+      var err = new Error(step);
+      err.driveStatus = r.status;
+      throw err;
+    });
   }
   /* how many bytes the server already holds for a session,
-     from a response's Range header ("bytes=0-123" → 124);
-     no header means none of the upload has arrived */
+     from a response's Range header ("bytes=0-123" → 124).
+     null when the header is not readable from the page at
+     all: Range is not a CORS-safelisted response header,
+     and the upload endpoint does not promise to expose it
+     (an unauthenticated probe of the endpoint shows an
+     Access-Control-Expose-Headers list with neither Range
+     nor Location on it). null is NOT zero: the callers
+     treat an unreadable Range as "unknown" and fall back
+     to the assumption path in driveUploadChunks, instead
+     of the old behaviour — reading null as 0 held, which
+     made every multi-chunk upload resend its first chunk
+     until the resume budget ran out and the save failed:
+     small files (one chunk, one 200) saved fine, a big
+     textbook's session JSON never could. */
   function driveUploadHeld(r){
     var range = r.headers.get('Range');
-    if(!range) return 0;
+    if(range == null) return null;
     var m = /bytes=0-(\d+)/.exec(range);
     return m ? Number(m[1]) + 1 : 0;
   }
-  function driveUploadChunks(loc, blob, offset, failures){
+  function driveUploadChunks(loc, blob, offset, failures, lastEnd){
     var total = blob.size;
     if(total === 0){
       /* an empty file still needs its one (empty) PUT */
-      return fetch(loc, { method: 'PUT', body: blob }).then(function(r){
+      return driveFetchRaw(loc, { method: 'PUT', body: blob }, DRIVE_UPLOAD_QUERY_TIMEOUT).then(function(r){
+        driveUploadProgressAt = Date.now();
         if(r.status === 200 || r.status === 201) return r.json().catch(function(){ return {}; });
         return driveUploadFail(r, 'drive-upload-body');
       });
     }
     var end = Math.min(total, offset + DRIVE_UPLOAD_CHUNK);
-    return fetch(loc, {
+    return driveFetchRaw(loc, {
       method: 'PUT',
       headers: { 'Content-Range': 'bytes ' + offset + '-' + (end - 1) + '/' + total },
       body: blob.slice(offset, end)
-    }).then(function(r){
+    }, DRIVE_UPLOAD_CHUNK_TIMEOUT).then(function(r){
+      driveUploadProgressAt = Date.now();
       if(r.status === 200 || r.status === 201){
         return r.json().catch(function(){ return {}; });
       }
       if(r.status === 308){
-        /* the server holds only part of this chunk: its
-           Range is the ground truth for where to resume.
-           No progress at all counts as a failure and goes
-           through the (delayed) status query instead of
-           resending in a tight loop */
         var held = driveUploadHeld(r);
-        if(held > offset) return driveUploadChunks(loc, blob, held, failures);
-        if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
-        return driveUploadResume(loc, blob, failures + 1);
+        if(held != null){
+          /* the server's Range is the ground truth for
+             where to resume. No progress at all counts as
+             a failure and goes through the (delayed)
+             status query instead of resending in a tight
+             loop */
+          if(held > offset) return driveUploadChunks(loc, blob, held, failures, end);
+          if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
+          return driveUploadResume(loc, blob, failures + 1, end, offset);
+        }
+        /* Range unreadable (see driveUploadHeld): a clean
+           308 answer to a chunk PUT means the server took
+           that chunk in practice — a chunk the server only
+           partly received surfaces as a dropped connection,
+           not a tidy 308 — so the upload advances on that
+           assumption. A wrong assumption cannot complete
+           or corrupt the file: the server only completes
+           the upload when the ranges it actually holds add
+           up to the declared total, and the final answer
+           still has to be a real 200 / 201. The last chunk
+           is the exception: a 308 there means the server
+           disagrees about the total, so it is NEVER taken
+           as delivered — the status query gets the deciding
+           vote, and only the part the query shows missing
+           is resent before completion is accepted (see
+           driveUploadResume) */
+        if(end >= total){
+          if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
+          return driveUploadResume(loc, blob, failures + 1, end, offset);
+        }
+        return driveUploadChunks(loc, blob, end, failures, end);
       }
       if(r.status === 403) return driveUploadFail(r, 'drive-upload-body');
-      if(r.status >= 500 && failures < DRIVE_UPLOAD_MAX_RESUMES) return driveUploadResume(loc, blob, failures + 1);
-      throw new Error('drive-upload-body');
+      if(r.status >= 500 && failures < DRIVE_UPLOAD_MAX_RESUMES) return driveUploadResume(loc, blob, failures + 1, end, offset);
+      return driveUploadFail(r, 'drive-upload-body');
     }, function(){
-      /* the request itself died — a dropped connection is
-         the usual case on a phone: ask the session where
-         it stands and pick up from there */
+      /* the request itself died or stalled past its
+         timeout — a dropped connection is the usual case
+         on a phone: ask the session where it stands and
+         pick up from there */
       if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
-      return driveUploadResume(loc, blob, failures + 1);
+      return driveUploadResume(loc, blob, failures + 1, end, offset);
     });
   }
   /* the status query: an empty PUT whose Content-Range
      asks for the session's total. A 308 answer carries the
      held Range; a 200 / 201 means the upload had in fact
-     completed before the connection died */
-  function driveUploadResume(loc, blob, failures){
+     completed before the connection died. This query is
+     the ONLY way an upload whose last answer was not a
+     real 200 / 201 may still complete: the final chunk is
+     never waved through on the "it probably landed"
+     assumption the middle chunks use. The query confirms
+     how many bytes the server actually holds, only the
+     missing part is resent (from the held offset when the
+     Range is readable), and completion is accepted only
+     when a chunk PUT or a later query answers a real
+     200 / 201. chunkStart is the offset the last attempted
+     chunk began at — the last server-acknowledged
+     boundary before the bytes that may be missing. */
+  function driveUploadResume(loc, blob, failures, lastEnd, chunkStart){
     return new Promise(function(res){ setTimeout(res, 800); }).then(function(){
-      return fetch(loc, {
+      return driveFetchRaw(loc, {
         method: 'PUT',
         headers: { 'Content-Range': 'bytes */' + blob.size },
         body: ''
-      }).then(function(r){
+      }, DRIVE_UPLOAD_QUERY_TIMEOUT).then(function(r){
+        driveUploadProgressAt = Date.now();
         if(r.status === 200 || r.status === 201) return r.json().catch(function(){ return {}; });
-        if(r.status === 308) return driveUploadChunks(loc, blob, driveUploadHeld(r), failures);
+        if(r.status === 308){
+          var held = driveUploadHeld(r);
+          if(held != null){
+            /* the server's held count, confirmed by the
+               query: resend only what is missing, from
+               exactly there */
+            if(held < blob.size) return driveUploadChunks(loc, blob, held, failures, lastEnd);
+            /* every byte is held but the answer is still
+               308 — the server has not confirmed completion
+               yet (it may still be finalising): ask again
+               after the usual pause instead of assuming
+               done, and give up on the failure budget if it
+               never confirms */
+            if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
+            return driveUploadResume(loc, blob, failures + 1, lastEnd, chunkStart);
+          }
+          /* the held count is unreadable here too (Range
+             is not exposed to the page — see
+             driveUploadHeld). While a middle chunk is the
+             last attempted one, the old assumption still
+             applies: continue from its end, with the
+             failure budget bounding the loop and a real
+             200 / 201 still required at the end */
+          if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
+          var next = Math.min(blob.size, lastEnd || 0);
+          if(next < blob.size) return driveUploadChunks(loc, blob, next, failures + 1, next);
+          /* the FINAL chunk was attempted and the server
+             still answers 308, so part of it never landed
+             — the case that used to fail here on the spot
+             (next is already the total, so the old code
+             threw). The missing bytes can only lie inside
+             that final chunk: every earlier chunk was
+             answered in turn, so the chunk's start is a
+             boundary the server had acknowledged. The held
+             count itself cannot be read, so it is pinned
+             down by probing (see driveUploadFinalProbe):
+             the successful probe resends exactly the
+             missing part — never the whole file — and only
+             its real 200 / 201 completes the upload */
+          var restart = (typeof chunkStart === 'number' && chunkStart >= 0 && chunkStart < blob.size)
+            ? chunkStart
+            : Math.max(0, blob.size - DRIVE_UPLOAD_CHUNK);
+          return driveUploadFinalProbe(loc, blob, restart, 0, failures);
+        }
         if(r.status === 403) return driveUploadFail(r, 'drive-upload-body');
-        throw new Error('drive-upload-body');
+        return driveUploadFail(r, 'drive-upload-body');
       }, function(){
         if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
-        return driveUploadResume(loc, blob, failures + 1);
+        return driveUploadResume(loc, blob, failures + 1, lastEnd, chunkStart);
       });
+    });
+  }
+  /* pin down the server's held count inside the final
+     chunk when the status query's Range cannot be read,
+     and resend only the missing part. The resumable
+     protocol accepts data only from exactly the offset
+     the server already holds — a resend from the chunk's
+     start is simply ignored when part of the chunk did
+     land — and the server keeps partial transfers only
+     up to a whole 256KiB unit (the protocol's chunk
+     granularity), so the held count is the final chunk's
+     start plus some whole number of those units. Each
+     probe therefore sends the remainder of the file from
+     one candidate offset: a candidate that misses is
+     ignored by the server and answered 308, the one
+     candidate that matches the held count is accepted
+     and — being the file's tail — completes the upload
+     with a real 200 / 201, which is the only answer this
+     probe treats as success. If a probe's answer DOES
+     expose the Range after all, that confirmed held
+     count takes over directly. Candidates run out after
+     the final chunk's last unit boundary, at which point
+     the upload fails honestly rather than completing on
+     an assumption; a probe that dies on the network goes
+     back through the status query, bounded by the usual
+     failure budget. */
+  var DRIVE_UPLOAD_UNIT = 256 * 1024; // the resumable protocol's chunk granularity
+  function driveUploadFinalProbe(loc, blob, chunkStart, probeIdx, failures){
+    var candidate = chunkStart + probeIdx * DRIVE_UPLOAD_UNIT;
+    if(candidate >= blob.size) return Promise.reject(new Error('drive-upload-body'));
+    return driveFetchRaw(loc, {
+      method: 'PUT',
+      headers: { 'Content-Range': 'bytes ' + candidate + '-' + (blob.size - 1) + '/' + blob.size },
+      body: blob.slice(candidate, blob.size)
+    }, DRIVE_UPLOAD_CHUNK_TIMEOUT).then(function(r){
+      driveUploadProgressAt = Date.now();
+      if(r.status === 200 || r.status === 201) return r.json().catch(function(){ return {}; });
+      if(r.status === 308){
+        var held = driveUploadHeld(r);
+        if(held != null && held < blob.size) return driveUploadChunks(loc, blob, held, failures, blob.size);
+        if(held != null) return driveUploadResume(loc, blob, failures, blob.size, chunkStart);
+        /* no confirmation from this candidate: the server
+           does not hold exactly this much, so try the next
+           unit boundary inside the final chunk */
+        return driveUploadFinalProbe(loc, blob, chunkStart, probeIdx + 1, failures);
+      }
+      if(r.status === 403) return driveUploadFail(r, 'drive-upload-body');
+      if(r.status >= 500 && failures < DRIVE_UPLOAD_MAX_RESUMES) return driveUploadResume(loc, blob, failures + 1, blob.size, chunkStart);
+      return driveUploadFail(r, 'drive-upload-body');
+    }, function(){
+      if(failures >= DRIVE_UPLOAD_MAX_RESUMES) throw new Error('drive-upload-body');
+      return driveUploadResume(loc, blob, failures + 1, blob.size, chunkStart);
     });
   }
 
@@ -14199,9 +14493,9 @@
     if(!driveConnected() || !files || !files.length) return;
     driveLibrarySig = null;
     driveSyncLibrarySession(true).then(function(ok){
-      if(ok === false) toast(driveLastSyncError === 'drive-quota'
-        ? 'ドライブの空き容量が不足しているため、保存できませんでした。'
-        : 'ドライブへの保存に失敗したファイルがありました。');
+      if(ok === false) toast('ドライブへの保存に失敗しました。' + (driveLastSyncErrorObj
+        ? '理由：' + driveErrorJa(driveLastSyncErrorObj)
+        : ''));
     });
   }
   /* manual registration for the drive shelf: the button
@@ -14221,9 +14515,9 @@
     driveLibraryName = candidate;
     driveLibrarySig = null;
     driveSyncLibrarySession(true).then(function(ok){
-      toast(ok ? 'ドライブのライブラリに登録しました。' : (driveLastSyncError === 'drive-quota'
-        ? 'ドライブの空き容量が不足しているため、登録できませんでした。'
-        : '登録できませんでした。'));
+      toast(ok ? 'ドライブのライブラリに登録しました。' : ('登録できませんでした。' + (driveLastSyncErrorObj
+        ? '理由：' + driveErrorJa(driveLastSyncErrorObj)
+        : '')));
       if(typeof syncLibManualButtons === 'function') syncLibManualButtons();
     });
   }
@@ -14238,7 +14532,13 @@
      cover is reused as-is and one is generated only when
      none has been saved yet. */
   function driveSyncLibrarySession(forceThumb){
-    if(!driveConnected() || driveLibraryBusy || sessionBusy) return Promise.resolve(false);
+    if(!driveConnected() || sessionBusy) return Promise.resolve(false);
+    /* a busy latch from an attempt that has made no upload
+       progress for minutes is a hang, not a sync (see
+       driveBusyStuck): break it and run, instead of
+       reporting failure on every open for the rest of the
+       session */
+    if(driveLibraryBusy && !driveBusyStuck(driveLibraryBusySince)) return Promise.resolve(false);
     /* only a work that actually corresponds to a library
        JSON item syncs here: the name is recorded when a file
        is opened (driveOnFilesOpened). A work without one —
@@ -14251,7 +14551,9 @@
     try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
     if(sig && sig === driveLibrarySig) return Promise.resolve(true);
     driveLibraryBusy = true;
+    driveLibraryBusySince = Date.now();
     driveLastSyncError = null;
+    driveLastSyncErrorObj = null;
     var libName = driveLibraryName;
     return buildSessionJsonBlobShared().then(function(blob){
       return driveFindInFolder(libName).then(function(found){
@@ -14269,6 +14571,8 @@
          autosave, so the status readout's last-save time
          follows it just like the autosave-file mirror's */
       driveLastSaveAt = new Date().toISOString();
+      driveLastSyncError = null;
+      driveLastSyncErrorObj = null;
       syncDriveUI();
       return driveEnsureLibraryThumb(libName, !!forceThumb);
     }).then(function(){
@@ -14276,9 +14580,12 @@
       return true;
     }, function(err){
       driveLastSyncError = (err && err.message) || 'drive-sync';
+      driveLastSyncErrorObj = err || null;
+      syncDriveUI();
       return false;
     }).then(function(result){
       driveLibraryBusy = false;
+      driveLibraryBusySince = 0;
       return result;
     });
   }
@@ -14345,8 +14652,15 @@
 
   /* ----- the library ----- */
   function driveRefreshLibrary(){
-    if(!driveConnected() || driveLibBusy) return;
+    if(!driveConnected()) return;
+    /* a latch left by a hung listing fetch is broken the
+       same way as the sync latches (see driveBusyStuck),
+       so one stalled fetch cannot mute every later refresh
+       — including the drive shelf's 更新 button — for the
+       rest of the session */
+    if(driveLibBusy && !driveBusyStuck(driveLibBusySince)) return;
     driveLibBusy = true;
+    driveLibBusySince = Date.now();
     driveEnsureFolder().then(function(folderId){
       var q = "'" + folderId + "' in parents and trashed = false";
       var fields = 'files(id,name,mimeType,size,modifiedTime,thumbnailLink)';
@@ -14355,6 +14669,7 @@
         '&fields=' + encodeURIComponent(fields));
     }).then(function(data){
       driveLibBusy = false;
+      driveLibBusySince = 0;
       /* a fresh listing is the one moment covers may change:
          it becomes the cache the shelf renders from until the
          next fetch, and the thumbnail URLs are re-taken from
@@ -14364,6 +14679,7 @@
       renderDriveLibrary(driveLibCache);
     }, function(){
       driveLibBusy = false;
+      driveLibBusySince = 0;
       var shelfStatus = document.getElementById('libDriveStatus');
       if(shelfStatus && driveConnected()) shelfStatus.textContent = '一覧を取得できませんでした。';
     });
@@ -14400,7 +14716,7 @@
      retried here — driveFetch has already spent its silent
      token refresh by then. */
   function driveDownloadForOpen(f, attempt){
-    return driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id) + '?alt=media').then(function(r){
+    return driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id) + '?alt=media', { timeout: 180000 }).then(function(r){
       if(!r.ok) throw new Error('drive-download');
       var len = parseInt(r.headers.get('Content-Length') || '', 10);
       var encoded = !!r.headers.get('Content-Encoding');
@@ -14439,25 +14755,85 @@
       else toast('ドライブから開けませんでした。');
     });
   }
+  /* delete one Drive file by id only — trash (recoverable
+     in Drive) or permanent. Nothing here ever downloads or
+     parses the file's contents, so a file that cannot be
+     OPENED (its download fails, or its session JSON will
+     not restore) deletes exactly as easily as any other:
+     the request carries nothing but the id */
+  function driveDeleteFileById(id, permanent){
+    if(permanent){
+      return driveFetch(DRIVE_API + '/files/' + encodeURIComponent(id), { method: 'DELETE' }).then(function(r){
+        if(r.ok || r.status === 404) return null;
+        return r.text().then(function(text){
+          var err = new Error('drive-delete');
+          err.driveStatus = r.status;
+          var g = driveGoogleError(text);
+          if(g){ err.driveReason = g.reason; err.driveMessage = g.message; }
+          throw err;
+        }, function(){
+          var err = new Error('drive-delete');
+          err.driveStatus = r.status;
+          throw err;
+        });
+      });
+    }
+    return driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify({ trashed: true })
+    });
+  }
+  /* an item's saved-cover sidecar goes with it, at the
+     same depth (ゴミ箱 with ゴミ箱, 完全削除 with 完全削除),
+     so a deleted item never leaves its cover behind in the
+     folder: the sidecar is found by its cached id when the
+     last listing held it, otherwise by a fresh lookup of
+     its derived name — again ids only, never contents.
+     Best-effort: a sidecar that cannot be removed never
+     fails the item's own delete */
+  function driveDeleteSidecarFor(f, permanent){
+    var thumbName = driveThumbNameFor(f.name);
+    if(!thumbName) return Promise.resolve();
+    var cached = driveThumbFiles[thumbName];
+    var found = (cached && cached.id)
+      ? Promise.resolve(cached)
+      : driveFindInFolder(thumbName);
+    return found.then(function(sc){
+      if(!sc || !sc.id || sc.id === f.id) return null;
+      return driveDeleteFileById(sc.id, permanent);
+    }).then(function(){}, function(){});
+  }
   /* delete asks once, with the two depths side by side:
      はい = ゴミ箱 (recoverable in Drive), the alt button =
-     完全に削除 (gone for good) */
+     完全に削除 (gone for good). An expired token is said
+     up front — the same message 開く gives — instead of a
+     bare 削除できませんでした after the dialog */
   function driveAskDelete(f){
+    if(!driveConnected()){
+      toast('連携の有効期限が切れています。もう一度連携してください。');
+      return;
+    }
     askYesNo('「' + (libraryDisplayName(f.name) || '') + '」を削除しますか？', function(){
-      driveApiJson(DRIVE_API + '/files/' + encodeURIComponent(f.id), {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-        body: JSON.stringify({ trashed: true })
+      driveDeleteFileById(f.id, false).then(function(){
+        return driveDeleteSidecarFor(f, false);
       }).then(function(){
         toast('ゴミ箱に入れました。');
         driveRefreshLibrary();
-      }, function(){ toast('削除できませんでした。'); });
+      }, function(err){
+        toast('削除できませんでした。' + (err ? '理由：' + driveErrorJa(err) : ''));
+        driveRefreshLibrary();
+      });
     }, { yesText: 'ゴミ箱に入れる', noText: 'キャンセル', altText: '完全に削除', onAlt: function(){
-      driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id), { method: 'DELETE' }).then(function(r){
-        if(!r.ok) throw new Error('drive-delete');
+      driveDeleteFileById(f.id, true).then(function(){
+        return driveDeleteSidecarFor(f, true);
+      }).then(function(){
         toast('完全に削除しました。');
         driveRefreshLibrary();
-      }, function(){ toast('削除できませんでした。'); });
+      }, function(err){
+        toast('削除できませんでした。' + (err ? '理由：' + driveErrorJa(err) : ''));
+        driveRefreshLibrary();
+      });
     } });
   }
 
@@ -14536,7 +14912,11 @@
     });
   }
   function driveAutosaveTick(){
-    if(!driveConnected() || driveAutosaveBusy || sessionBusy) return;
+    if(!driveConnected() || sessionBusy) return;
+    /* a latched beat from a hung attempt is broken the
+       same way as the library sync's (see driveBusyStuck),
+       so the beat resumes instead of staying muted */
+    if(driveAutosaveBusy && !driveBusyStuck(driveAutosaveBusySince)) return;
     if(!hasAutosavableWork()) return;
     var sig = null;
     try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
@@ -14547,6 +14927,7 @@
     var libraryBacked = !!driveLibraryName;
     if(libraryBacked ? (sig === driveLibrarySig) : (sig === driveLastSig)) return;
     driveAutosaveBusy = true;
+    driveAutosaveBusySince = Date.now();
     var chain = Promise.resolve();
     if(!libraryBacked){
       chain = chain.then(function(){
@@ -14557,6 +14938,8 @@
         }).then(function(){
           driveLastSig = sig;
           driveLastSaveAt = new Date().toISOString();
+          driveLastSyncError = null;
+          driveLastSyncErrorObj = null;
           syncDriveUI();
         });
       });
@@ -14569,11 +14952,19 @@
        its own signature check and reuses the saved cover) */
     chain.then(function(){
       return driveSyncLibrarySession(false);
-    }, function(){
-      /* the autosave mirror failed; the library sync is
-         retried on the next beat either way */
+    }, function(err){
+      /* the autosave mirror failed: keep its reason where
+         the status line shows it (the library sync below
+         may still overwrite it with its own), and the sync
+         is retried on the next beat either way */
+      if(err && !driveLastSyncErrorObj){
+        driveLastSyncError = (err && err.message) || 'drive-sync';
+        driveLastSyncErrorObj = err;
+        syncDriveUI();
+      }
       return driveSyncLibrarySession(false);
-    }).then(function(){ driveAutosaveBusy = false; }, function(){ driveAutosaveBusy = false; });
+    }).then(function(){ driveAutosaveBusy = false; driveAutosaveBusySince = 0; },
+            function(){ driveAutosaveBusy = false; driveAutosaveBusySince = 0; });
   }
   setInterval(function(){ driveAutosaveTick(); }, 5000);
   document.addEventListener('visibilitychange', function(){
@@ -16188,6 +16579,7 @@
   var localLibraryName = null;  // this work's library JSON name on this device (e.g. 教科書_DegiAnkiConfig.json); edits sync back to this same record
   var localLibrarySig = null;   // signature of the work last synced to localLibraryName
   var localLibraryBusy = false;
+  var localLibraryBusySince = 0; // when the running local sync started; see driveBusyStuck
   function localLibOnFilesOpened(files){
     var candidate = null;
     try{
@@ -16248,7 +16640,13 @@
      A signature check keeps unchanged work from being
      rewritten on every beat. */
   function localSyncLibrarySession(){
-    if(!window.indexedDB || localLibraryBusy || sessionBusy) return Promise.resolve(false);
+    if(!window.indexedDB || sessionBusy) return Promise.resolve(false);
+    /* a busy latch from an attempt that has made no
+       progress for minutes is a hang, not a sync (see
+       driveBusyStuck): break it and run, instead of
+       silently skipping every later local registration
+       and sync for the rest of the session */
+    if(localLibraryBusy && !driveBusyStuck(localLibraryBusySince)) return Promise.resolve(false);
     /* only a work that actually corresponds to a library
        JSON item syncs here: the name is recorded when a file
        is opened (localLibOnFilesOpened). A work without one —
@@ -16262,6 +16660,7 @@
     try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
     if(sig && sig === localLibrarySig) return Promise.resolve(true);
     localLibraryBusy = true;
+    localLibraryBusySince = Date.now();
     var libName = localLibraryName;
     return buildSessionJsonBlobShared().then(function(blob){
       return localLibPutSession(libName, blob);
@@ -16277,6 +16676,7 @@
       return false;
     }).then(function(result){
       localLibraryBusy = false;
+      localLibraryBusySince = 0;
       return result;
     });
   }
@@ -16533,9 +16933,19 @@
      sync runs when the token lands (the token callback
      calls flushPendingLocalDriveSync). */
   var localDriveSyncBusy = false;
+  var localDriveSyncBusySince = 0; // when the running sync started; see driveBusyStuck
   var pendingLocalDriveSyncId = null;
   function localLibSyncToDrive(rec){
-    if(!rec || localDriveSyncBusy) return;
+    if(!rec) return;
+    /* a tap while a sync is genuinely running says so —
+       and a latch left by a hung attempt (no upload
+       progress for minutes, see driveBusyStuck) is broken
+       instead of muting this button for the whole session,
+       which read as 「押しても何も起きない」 */
+    if(localDriveSyncBusy && !driveBusyStuck(localDriveSyncBusySince)){
+      toast('同期の処理中です。少し待ってからお試しください。');
+      return;
+    }
     if(!driveConnected()){
       askYesNo('「' + (libraryDisplayName(rec.name) || '') + '」をGoogleドライブに同期するには、ドライブとの連携が必要です。連携しますか？', function(){
         pendingLocalDriveSyncId = rec.id;
@@ -16564,8 +16974,9 @@
     }, function(){});
   }
   function doLocalDriveSync(rec){
-    if(localDriveSyncBusy) return;
+    if(localDriveSyncBusy && !driveBusyStuck(localDriveSyncBusySince)) return;
     localDriveSyncBusy = true;
+    localDriveSyncBusySince = Date.now();
     toast('Googleドライブに同期しています…');
     var name = rec.name;
     driveFindInFolder(name).then(function(found){
@@ -16585,6 +16996,7 @@
       });
     }).then(function(newId){
       localDriveSyncBusy = false;
+      localDriveSyncBusySince = 0;
       if(newId) rec.driveId = newId;
       libIdbPut(rec).then(function(){}, function(){});
       if(localLibraryName === name){
@@ -16592,12 +17004,19 @@
         driveLibrarySig = null;
       }
       toast('Googleドライブに同期しました。');
+      driveLastSyncError = null;
+      driveLastSyncErrorObj = null;
+      syncDriveUI();
       driveRefreshLibrary();
     }, function(err){
       localDriveSyncBusy = false;
-      toast(err && err.message === 'drive-quota'
-        ? 'ドライブの空き容量が不足しているため、同期できませんでした。'
-        : '同期できませんでした。通信状態を確認して、もう一度お試しください。');
+      localDriveSyncBusySince = 0;
+      if(err && !driveLastSyncErrorObj){
+        driveLastSyncError = (err && err.message) || 'drive-sync';
+        driveLastSyncErrorObj = err;
+      }
+      toast('同期できませんでした。' + (err ? '理由：' + driveErrorJa(err) : ''));
+      syncDriveUI();
     });
   }
   function localShelfCardEl(rec){
