@@ -3714,6 +3714,10 @@
     if(removed && removed.kind === 'image' && removed.url){
       try{ URL.revokeObjectURL(removed.url); }catch(e){}
     }
+    /* a removed page that was its document's last reader
+       takes the parsed document with it (see
+       destroyOrphanedPdfDocs in the file-loading section) */
+    if(removed) destroyOrphanedPdfDocs([removed]);
     if(currentPageIdx > idx) currentPageIdx--;
     if(currentPageIdx >= pages.length) currentPageIdx = pages.length - 1;
     if(currentPageIdx < 0) currentPageIdx = 0;
@@ -3978,7 +3982,9 @@
   function drawSample(){
     if(typeof clearUndo === 'function') clearUndo();
     closeConvPanel(); // the sample replaces every page, the panel's page included
+    var replacedPages = pages;
     pages = [makeSamplePage(1), makeSamplePage(2)];
+    destroyOrphanedPdfDocs(replacedPages);
     currentPageIdx = 0;
     syncCurrentKind();
     updatePager();
@@ -9364,6 +9370,134 @@
     });
     countedPdfDocs.clear();
   }
+  /* Release the parsed documents of pages that have been
+     REPLACED (a fresh load, a session restore, the sample, a
+     page removal): a pdf.js document holds its whole source
+     file and every parsed page inside the worker, and until
+     now nothing ever destroyed a live one — each document
+     the reader opened stayed resident for the rest of the
+     session, so opening a large PDF on top of earlier work
+     piled their memory up until the tab died. A document is
+     destroyed only when no CURRENT page still reads from it
+     (several pages share one document, and an append keeps
+     them all), so a document still in use is never pulled
+     from under a page. Renders of the replaced pages that
+     are still in flight simply reject and are settled by
+     their existing handlers. */
+  function destroyOrphanedPdfDocs(oldPages){
+    if(!oldPages || !oldPages.length) return;
+    var live = [];
+    pages.forEach(function(pg){ if(pg && pg.pdfDoc && live.indexOf(pg.pdfDoc) < 0) live.push(pg.pdfDoc); });
+    var done = [];
+    oldPages.forEach(function(pg){
+      if(!pg || !pg.pdfDoc) return;
+      if(live.indexOf(pg.pdfDoc) >= 0 || done.indexOf(pg.pdfDoc) >= 0) return;
+      done.push(pg.pdfDoc);
+      try{ if(pg.pdfDoc.destroy) pg.pdfDoc.destroy(); }catch(e){}
+    });
+  }
+  /* ---------- extracting a page range into its own PDF ----------
+     When a page range is specified, the pages the reader
+     asked for are copied out of the original PDF into a NEW,
+     small PDF that contains only those pages, and THAT file
+     becomes the work's source file: every page's srcBlob
+     points at the extracted PDF (not the original), its
+     pdfDoc is parsed from the extracted PDF, and its pageNum
+     is renumbered 1…N inside the extracted file. Because all
+     downstream paths build their bytes from srcBlob / pdfDoc
+     — the manual session save (saveSession), the IndexedDB
+     autosave, and both library registrations （この端末 /
+     Googleドライブ, via collectSessionEntries /
+     buildSessionJsonBlob, which keep the existing chunked
+     base64 streaming in pushBlobBase64Parts untouched) —
+     the file embedded in a library item or a session JSON
+     is the extracted PDF too. The original file can then be
+     deleted: the saved work still opens, showing exactly the
+     pages that were loaded, numbered as they are saved.
+     When no range is specified (or the range covers the
+     whole PDF) nothing is extracted and the original file is
+     used exactly as before. When extraction fails for any
+     reason — pdf-lib cannot load (offline / blocked), the
+     source is encrypted or malformed for pdf-lib, copying
+     or saving fails, or pdf.js cannot parse the extracted
+     result — the load falls back to the previous behaviour:
+     the original PDF as srcBlob, its own document, and the
+     original page numbers.
+     pdf-lib is loaded lazily like pdf.js, only the first
+     time a partial range is actually loaded, from the same
+     CDN family; a failed load clears the cached promise so
+     a later attempt retries (and falls back again if it
+     still cannot load). */
+  var PDFLIB_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
+  var pdfLibPromise = null;
+  function ensurePdfLib(){
+    if(typeof PDFLib !== 'undefined' && PDFLib && PDFLib.PDFDocument){
+      return Promise.resolve();
+    }
+    if(pdfLibPromise) return pdfLibPromise;
+    pdfLibPromise = new Promise(function(resolve, reject){
+      var s = document.createElement('script');
+      s.src = PDFLIB_URL;
+      s.onload = function(){
+        if(typeof PDFLib === 'undefined' || !PDFLib || !PDFLib.PDFDocument){ pdfLibPromise = null; reject(new Error('pdflib')); return; }
+        resolve();
+      };
+      s.onerror = function(){ pdfLibPromise = null; reject(new Error('pdflib')); };
+      document.head.appendChild(s);
+    });
+    return pdfLibPromise;
+  }
+  /* Copy pages lo…hi (1-based, inclusive) out of `file` into
+     a new PDF and resolve with that PDF as a Blob. Any
+     failure rejects, and the caller falls back to the
+     original file. The source bytes are read fresh from the
+     file (file.arrayBuffer() hands out a new copy each
+     time), so the pdf.js parse in loadPdfDoc — which may
+     have taken ownership of its own copy — is unaffected. */
+  function extractPdfRangeBlob(file, lo, hi){
+    return ensurePdfLib().then(function(){
+      return file.arrayBuffer();
+    }).then(function(buf){
+      return PDFLib.PDFDocument.load(new Uint8Array(buf));
+    }).then(function(srcDoc){
+      var indices = [];
+      for(var i = lo; i <= hi; i++) indices.push(i - 1);
+      return PDFLib.PDFDocument.create().then(function(newDoc){
+        return newDoc.copyPages(srcDoc, indices).then(function(copied){
+          copied.forEach(function(pg){ newDoc.addPage(pg); });
+          return newDoc.save();
+        });
+      });
+    }).then(function(bytes){
+      if(!bytes || !bytes.length) throw new Error('pdflib-extract');
+      var blob = new Blob([bytes], { type: 'application/pdf' });
+      if(!blob.size) throw new Error('pdflib-extract');
+      return blob;
+    });
+  }
+  /* Parse a Blob as a pdf.js document, for the extracted
+     PDF: deliberately NOT routed through loadPdfDoc /
+     countedPdfDocs, which are keyed by the original file
+     (counting and the real load share that parse; the
+     extracted document has no counting role). The blob's
+     arrayBuffer() is a fresh copy, so pdf.js taking
+     ownership of it cannot disturb the blob kept as the
+     pages' srcBlob. */
+  function loadPdfDocFromBlob(blob){
+    return ensurePdfJs().then(function(){
+      return blob.arrayBuffer();
+    }).then(function(buf){
+      return pdfjsLib.getDocument({ data: buf }).promise;
+    });
+  }
+  function buildPdfPages(name, doc, srcBlob, firstPageNum, count){
+    var out = [];
+    for(var n = 0; n < count; n++){
+      var sh = makeDefaultSheet();
+      out.push({ kind: 'pdf', name: name, pdfDoc: doc, pageNum: firstPageNum + n, srcBlob: srcBlob, srcMime: 'application/pdf', marks: [], greens: [], pens: [], sheets: [sh], selectedSheetId: sh.id });
+    }
+    return out;
+  }
   function createPdfPages(file){
     return loadPdfDoc(file).then(function(pdf){
       countedPdfDocs.delete(file); // the pages own the document now
@@ -9375,12 +9509,37 @@
         if(pdf && pdf.destroy) pdf.destroy();
         return [];
       }
-      var out = [];
-      for(var i = w.lo; i <= w.hi; i++){
-        var sh = makeDefaultSheet();
-        out.push({ kind: 'pdf', name: file.name, pdfDoc: pdf, pageNum: i, srcBlob: file, srcMime: 'application/pdf', marks: [], greens: [], pens: [], sheets: [sh], selectedSheetId: sh.id });
+      var count = w.hi - w.lo + 1;
+      var isPartial = w.lo > 1 || w.hi < pdf.numPages;
+      if(!isPartial){
+        // no range (or a range covering the whole PDF): the
+        // original file stays the source, exactly as before
+        return buildPdfPages(file.name, pdf, file, w.lo, count);
       }
-      return out;
+      /* a partial range: try to make the extracted pages
+         the work's source file (see the section above) */
+      return extractPdfRangeBlob(file, w.lo, w.hi).then(function(extractedBlob){
+        return loadPdfDocFromBlob(extractedBlob).then(function(newPdf){
+          if(!newPdf || newPdf.numPages !== count){
+            // the extracted file does not hold exactly the
+            // pages asked for: do not trust it as the source
+            if(newPdf && newPdf.destroy){ try{ newPdf.destroy(); }catch(e){} }
+            throw new Error('pdflib-extract');
+          }
+          // the extracted document replaces the original one:
+          // the original parse has no owner left, so release
+          // it instead of holding the whole source file's
+          // pages in the worker for the rest of the session
+          if(pdf && pdf.destroy){ try{ pdf.destroy(); }catch(e){} }
+          return buildPdfPages(file.name, newPdf, extractedBlob, 1, count);
+        });
+      }).catch(function(){
+        /* extraction failed: fall back to the original PDF
+           whole, with the original page numbers — the load
+           itself still succeeds, exactly as it did before
+           extraction existed */
+        return buildPdfPages(file.name, pdf, file, w.lo, count);
+      });
     });
   }
   function createPagesFromFile(file){
@@ -9495,6 +9654,10 @@
       });
     });
     chain.then(function(newPages){
+      /* the pages this load is about to replace: once the new
+         list is in place, any parsed PDF document they alone
+         still held is released (see destroyOrphanedPdfDocs) */
+      var replacedPages = pages;
       var failNote = skipped ? '開けなかったファイルが' + skipped + '件ありました。' : '';
       if(!newPages.length){
         if(getPdfPageRange()){
@@ -9559,6 +9722,7 @@
           toast('画像を読み込みました。' + failNote + metaNote);
         }
       }
+      destroyOrphanedPdfDocs(replacedPages);
       refreshStripFull(true);
       /* Googleドライブ連携中は、開いた作業を作業ファイル
          （JSON）として「redsheet-web」フォルダへ登録する (driveOnFilesOpened
@@ -9598,6 +9762,23 @@
   var pdfShownW = 0;       // that bitmap's width band
   var pdfAgainReq = null;  // same-page re-render asked for mid-render
   var pdfBandTimer = null; // debounce for the zoom-settle check
+  /* One page bitmap never exceeds this many pixels, however
+     extreme the page's aspect ratio: the width bands alone
+     would let a very tall page (a long web-style PDF) ask
+     for a canvas of band × (band × H/W) pixels — exactly
+     the kind of single huge allocation that gets a phone
+     tab killed. Ordinary pages never reach the cap (an A4
+     page at the widest band is about 5.7M px), so only
+     pathological pages render at a reduced scale. */
+  var PDF_MAX_CANVAS_PX = 8388608; // 2048 × 4096, ≈32MB a bitmap
+  function pdfViewportCapped(page, scale){
+    var vp = page.getViewport({ scale: scale });
+    var px = vp.width * vp.height;
+    if(px > PDF_MAX_CANVAS_PX){
+      vp = page.getViewport({ scale: scale * Math.sqrt(PDF_MAX_CANVAS_PX / px) });
+    }
+    return vp;
+  }
   function singlePdfBand(){
     var w = stage.offsetWidth || Math.round(scroll.clientWidth * zoom / 100) || 800;
     var need = Math.ceil(w * (window.devicePixelRatio || 1));
@@ -9642,7 +9823,7 @@
     p.pdfDoc.getPage(p.pageNum).then(function(page){
       var viewport = page.getViewport({ scale: 1 });
       var scale = band / viewport.width;
-      var vp = page.getViewport({ scale: scale });
+      var vp = pdfViewportCapped(page, scale);
       docCanvas.width = vp.width; docCanvas.height = vp.height;
       docCanvas.style.display = 'block';
       docImg.style.display = 'none';
@@ -10840,7 +11021,7 @@
       pg._pdfPage = page;
       if(gen !== pg._stripGen || pg._stripCanvas !== canvas) throw new Error('stale strip render');
       var vp1 = page.getViewport({ scale: 1 });
-      var vp = page.getViewport({ scale: band / vp1.width });
+      var vp = pdfViewportCapped(page, band / vp1.width);
       canvas.width = vp.width; canvas.height = vp.height;
       var ctx = canvas.getContext('2d');
       rctx = ctx;
@@ -12378,6 +12559,41 @@
       r.readAsArrayBuffer(blob);
     });
   }
+  /* Encode a Blob into base64 Blob parts, one slice at a
+     time: only one slice's bytes, binary string and base64
+     exist at once, however large the source is. The one-shot
+     path (blobToBase64 + a single pushed string) peaks at the
+     whole file THREE times over — its bytes, its binary
+     string and its base64 — on top of everything else a big
+     PDF already holds, which is the kind of spike that gets
+     a phone tab killed right after a large file is opened
+     and the library registration builds its session JSON.
+     The slice size is a multiple of 3, so every slice encodes
+     independently and the parts join into exactly the same
+     base64 text as the one-shot path. */
+  var B64_SLICE = 3 * 1024 * 1024;
+  function pushBlobBase64Parts(blob, parts){
+    var chain = Promise.resolve();
+    for(var off = 0; off < blob.size; off += B64_SLICE){
+      (function(start){
+        chain = chain.then(function(){
+          return blob.slice(start, Math.min(blob.size, start + B64_SLICE)).arrayBuffer().then(function(buf){
+            parts.push(bytesToBase64(new Uint8Array(buf)));
+          });
+        });
+      })(off);
+    }
+    return chain;
+  }
+  /* One session entry's base64, pushed into `parts`: an entry
+     holding its source Blob (the usual case) streams through
+     the sliced path above; the rare blob-less entries (a PDF
+     known only by its parsed document, an image known only
+     by its object URL) keep the one-string fallback. */
+  function pushEntryBase64Parts(en, parts){
+    if(en.blob) return pushBlobBase64Parts(en.blob, parts);
+    return sessionEntryBase64(en).then(function(b64){ parts.push(b64); });
+  }
   function readFileText(file){
     if(file.text) return file.text();
     return new Promise(function(resolve, reject){
@@ -12556,12 +12772,9 @@
     var chain = Promise.resolve();
     entries.forEach(function(en, idx){
       chain = chain.then(function(){
-        return sessionEntryBase64(en).then(function(b64){
-          var meta = JSON.stringify({ id: en.id, kind: en.kind, name: en.name, mime: en.mime });
-          parts.push((idx ? ',' : '') + meta.slice(0, -1) + ',"data":"');
-          parts.push(b64);
-          parts.push('"}');
-        });
+        var meta = JSON.stringify({ id: en.id, kind: en.kind, name: en.name, mime: en.mime });
+        parts.push((idx ? ',' : '') + meta.slice(0, -1) + ',"data":"');
+        return pushEntryBase64Parts(en, parts).then(function(){ parts.push('"}'); });
       });
     });
     chain.then(function(){
@@ -12602,18 +12815,33 @@
            binary itself, straight out of IndexedDB. Both land
            in the same rec shape below. */
         var storedBlob = (fe.blob && typeof fe.blob === 'object' && typeof fe.blob.arrayBuffer === 'function') ? fe.blob : null;
-        var rec = { kind: fe.kind, name: fe.name, mime: mime, blob: storedBlob || new Blob([base64ToBytes(fe.data || '')], { type: mime }), pdfDoc: null, url: null, w: 0, h: 0 };
+        var rec = { kind: fe.kind, name: fe.name, mime: mime, blob: storedBlob, pdfDoc: null, url: null, w: 0, h: 0 };
         fileById[fe.id] = rec;
         if(fe.kind === 'pdf'){
-          var bytesPromise = storedBlob
-            ? storedBlob.arrayBuffer().then(function(buf){ return new Uint8Array(buf); })
-            : Promise.resolve(base64ToBytes(fe.data || ''));
+          /* decode the source ONCE and hand pdf.js the bytes
+             themselves. This used to decode the base64 twice
+             (once for the record's blob, once for the parse)
+             and copy the bytes a third time for the worker —
+             three full-size copies of a large PDF alive at
+             once, which is what made big saved works fail to
+             reopen on phones. The record's blob is built from
+             the same decoded bytes (a Blob keeps its own
+             copy), so the array itself can go to the worker. */
+          var bytesPromise;
+          if(storedBlob){
+            bytesPromise = storedBlob.arrayBuffer().then(function(buf){ return new Uint8Array(buf); });
+          } else {
+            var decoded = base64ToBytes(fe.data || '');
+            rec.blob = new Blob([decoded], { type: mime });
+            bytesPromise = Promise.resolve(decoded);
+          }
           return bytesPromise.then(function(bytes){
             return ensurePdfJs().then(function(){
-              return pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+              return pdfjsLib.getDocument({ data: bytes }).promise;
             });
           }).then(function(doc){ rec.pdfDoc = doc; });
         }
+        if(!rec.blob) rec.blob = new Blob([base64ToBytes(fe.data || '')], { type: mime });
         /* images stored in a session file go through the same
            best-effort metadata stripping as freshly picked
            ones (see stripImageMetadata): a session saved before
@@ -12725,7 +12953,9 @@
     nextGreenId = Math.max(c.nextGreenId || 1, maxGreen + 1);
     nextPenId = Math.max(c.nextPenId || 1, maxPen + 1);
     /* swap the document */
+    var replacedPages = pages;
     pages = newPages;
+    destroyOrphanedPdfDocs(replacedPages);
     currentPageIdx = Math.min(newPages.length - 1, Math.max(0, data.currentPageIdx | 0));
     /* the shared-sheets state must be in place BEFORE the first
        render, because renderCurrentPage reads it to decide which
@@ -13622,12 +13852,19 @@
       client_id: DRIVE_CLIENT_ID,
       scope: DRIVE_SCOPE,
       callback: function(resp){
+        /* a silent token refresh (see driveRefreshTokenSilent)
+           lands here too: it takes the token and settles its
+           waiters, without the toast / library refresh a fresh
+           user-initiated 連携 performs */
+        var silent = driveSilentRefresh;
+        driveSilentRefresh = false;
         if(resp && resp.access_token){
           driveToken = resp.access_token;
           var secs = resp.expires_in ? Number(resp.expires_in) : 3600;
           driveTokenExpiresAt = Date.now() + Math.max(60, secs - 60) * 1000;
           driveExpired = false;
           syncDriveUI();
+          if(silent){ settleDriveRefreshWaiters(true); return; }
           toast('Googleドライブと連携しました。');
           driveEnsureFolder().then(function(){
             driveRefreshLibrary();
@@ -13638,10 +13875,16 @@
             if(typeof flushPendingLocalDriveSync === 'function') flushPendingLocalDriveSync();
           }, function(){});
         } else {
+          if(silent){ settleDriveRefreshWaiters(false); return; }
           toast('連携できませんでした。もう一度お試しください。');
         }
       },
       error_callback: function(){
+        if(driveSilentRefresh){
+          driveSilentRefresh = false;
+          settleDriveRefreshWaiters(false);
+          return;
+        }
         /* popup closed, origin not registered, not a test
            user — all read the same way to the reader */
         toast('連携できませんでした。もう一度お試しください。');
@@ -13693,8 +13936,47 @@
   document.getElementById('settingsDriveConnectBtn').addEventListener('click', driveRequestConnect);
   document.getElementById('settingsDriveDisconnectBtn').addEventListener('click', driveDisconnect);
 
+  /* ----- silent token refresh -----
+     A held token can die before its local expiry says so
+     (revoked, or the Google session moved on), and the first
+     thing to notice is a 401 from the API. driveFetch then
+     asks GIS for a fresh token with prompt:'' — issued with
+     no UI while the Google session is alive — and retries
+     the request once, instead of dropping the connection on
+     the spot. Only when the silent issue fails (or the
+     retried request 401s again) does the token count as
+     expired, exactly as it used to. Concurrent 401s share
+     the one attempt, and an attempt GIS never answers
+     settles false on a timer instead of hanging its caller. */
+  var driveSilentRefresh = false;
+  var driveRefreshWaiters = null;
+  function settleDriveRefreshWaiters(ok){
+    var ws = driveRefreshWaiters;
+    driveRefreshWaiters = null;
+    if(ws) ws.forEach(function(r){ r(ok); });
+  }
+  function driveRefreshTokenSilent(){
+    if(driveRefreshWaiters) return new Promise(function(res){ driveRefreshWaiters.push(res); });
+    return new Promise(function(resolve){
+      driveRefreshWaiters = [resolve];
+      var settled = false;
+      var finish = function(ok){
+        if(settled) return;
+        settled = true;
+        settleDriveRefreshWaiters(ok);
+      };
+      setTimeout(function(){ finish(!!driveToken); }, 15000);
+      driveWaitForGis(8).then(function(ok){
+        if(!ok || !driveEnsureTokenClient()){ finish(false); return; }
+        driveSilentRefresh = true;
+        try{ driveTokenClient.requestAccessToken({ prompt: '' }); }
+        catch(e){ driveSilentRefresh = false; finish(false); }
+      });
+    });
+  }
+
   /* ----- Drive API plumbing ----- */
-  function driveFetch(url, opts){
+  function driveFetch(url, opts, retried){
     opts = opts || {};
     var headers = {};
     var src = opts.headers || {};
@@ -13703,8 +13985,12 @@
     var init = { method: opts.method || 'GET', headers: headers };
     if(opts.body != null) init.body = opts.body;
     return fetch(url, init).then(function(r){
-      if(r.status === 401){ driveNoteExpiry(); throw new Error('drive-auth'); }
-      return r;
+      if(r.status !== 401) return r;
+      if(retried){ driveNoteExpiry(); throw new Error('drive-auth'); }
+      return driveRefreshTokenSilent().then(function(ok){
+        if(!ok){ driveNoteExpiry(); throw new Error('drive-auth'); }
+        return driveFetch(url, opts, true);
+      });
     });
   }
   function driveApiJson(url, opts){
@@ -13866,7 +14152,7 @@
     if(sig && sig === driveLibrarySig) return Promise.resolve(true);
     driveLibraryBusy = true;
     var libName = driveLibraryName;
-    return buildSessionJsonBlob().then(function(blob){
+    return buildSessionJsonBlobShared().then(function(blob){
       return driveFindInFolder(libName).then(function(found){
         return driveUpload(libName, blob, found ? found.id : null);
       });
@@ -13895,15 +14181,41 @@
     });
   }
   /* page 1 as a saved cover: rendered once from the first
-     page's source at cover size (localLibMakeThumb downscales
-     an image, or rasterises a PDF's first page, to a light
-     320px-wide JPEG) and uploaded as the item's sidecar.
-     When a sidecar already exists and this is not a fresh
-     registration, it is left exactly as it is — the saved
-     cover is reused, never re-generated per display. */
+     page at cover size (a light 320px-wide JPEG) and
+     uploaded as the item's sidecar. A PDF page renders
+     through the document that is ALREADY open for it —
+     this used to hand the page's source file to
+     localLibMakeThumb, which parsed the whole PDF a second
+     time inside the worker just for this one small raster:
+     a second full copy of a large file, landing right in
+     the middle of the post-open registration burst. An
+     image page still downscales from its source, and a PDF
+     page whose document is somehow gone falls back to the
+     old re-parse. When a sidecar already exists and this
+     is not a fresh registration, it is left exactly as it
+     is — the saved cover is reused, never re-generated per
+     display. */
   function driveMakeFirstPageThumb(){
     if(!pages.length) return Promise.resolve(null);
     var pg = pages[0];
+    if(pg.kind === 'pdf' && pg.pdfDoc){
+      return pg.pdfDoc.getPage(pg.pageNum).then(function(page){
+        var base = page.getViewport({ scale: 1 });
+        var vp = page.getViewport({ scale: 320 / (base.width || 320) });
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(vp.width));
+        canvas.height = Math.max(1, Math.round(vp.height));
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function(){
+          return new Promise(function(res){
+            if(canvas.toBlob) canvas.toBlob(function(b){ res(b || null); }, 'image/jpeg', 0.8);
+            else res(null);
+          });
+        });
+      }).catch(function(){ return null; });
+    }
     if(pg.kind === 'pdf') return localLibMakeThumb(pg.srcBlob || null, 'application/pdf', pg.name);
     if(pg.kind === 'image') return localLibMakeThumb(pg.srcBlob || null, pg.srcMime || 'image/jpeg', pg.name);
     return Promise.resolve(null);
@@ -13976,16 +14288,39 @@
      through the very same loaders a local pick uses — a
      .json goes to the session loader, anything else to the
      document loader — with the drawer closed behind it */
+  /* Download one Drive file's bytes for opening. The body
+     is checked against Content-Length when the server sends
+     one unencoded: a connection that dies mid-body otherwise
+     surfaces as a corrupt file that only fails later, deep
+     inside the session restore, with a message that blames
+     the file. A failed or short download is retried once
+     before the open is given up. An auth failure is not
+     retried here — driveFetch has already spent its silent
+     token refresh by then. */
+  function driveDownloadForOpen(f, attempt){
+    return driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id) + '?alt=media').then(function(r){
+      if(!r.ok) throw new Error('drive-download');
+      var len = parseInt(r.headers.get('Content-Length') || '', 10);
+      var encoded = !!r.headers.get('Content-Encoding');
+      return r.blob().then(function(blob){
+        if(!encoded && !isNaN(len) && len >= 0 && blob.size !== len) throw new Error('drive-truncated');
+        return blob;
+      });
+    }).catch(function(err){
+      if(err && err.message === 'drive-auth') throw err;
+      if(attempt >= 1) throw err;
+      return new Promise(function(res){ setTimeout(res, 900); }).then(function(){
+        return driveDownloadForOpen(f, attempt + 1);
+      });
+    });
+  }
   function driveOpenFile(f){
     if(!driveConnected()){
       toast('連携の有効期限が切れています。もう一度連携してください。');
       return;
     }
     toast('ドライブから読み込んでいます…');
-    driveFetch(DRIVE_API + '/files/' + encodeURIComponent(f.id) + '?alt=media').then(function(r){
-      if(!r.ok) throw new Error('drive-download');
-      return r.blob();
-    }).then(function(blob){
+    driveDownloadForOpen(f, 0).then(function(blob){
       var file = new File([blob], f.name || 'drive-file', { type: f.mimeType || blob.type || '' });
       driveSuppressUpload = true;
       /* a cancelled restore leaves the flag set; clear it
@@ -13997,8 +14332,9 @@
       closeLibraryPage();
       if(/\.json$/i.test(file.name)) loadSessionFile(file);
       else handleFiles([file], 'replace');
-    }, function(){
-      toast('ドライブから開けませんでした。');
+    }, function(err){
+      if(err && err.message === 'drive-auth') toast('連携の有効期限が切れました。もう一度連携してください。');
+      else toast('ドライブから開けませんでした。');
     });
   }
   /* delete asks once, with the two depths side by side:
@@ -14057,12 +14393,9 @@
     var chain = Promise.resolve();
     entries.forEach(function(en, idx){
       chain = chain.then(function(){
-        return sessionEntryBase64(en).then(function(b64){
-          var meta = JSON.stringify({ id: en.id, kind: en.kind, name: en.name, mime: en.mime });
-          parts.push((idx ? ',' : '') + meta.slice(0, -1) + ',"data":"');
-          parts.push(b64);
-          parts.push('"}');
-        });
+        var meta = JSON.stringify({ id: en.id, kind: en.kind, name: en.name, mime: en.mime });
+        parts.push((idx ? ',' : '') + meta.slice(0, -1) + ',"data":"');
+        return pushEntryBase64Parts(en, parts).then(function(){ parts.push('"}'); });
       });
     });
     return chain.then(function(){
@@ -14072,6 +14405,32 @@
     }).catch(function(err){
       clearSessTags();
       throw err;
+    });
+  }
+  /* The two library registrations (Drive and この端末) both
+     fire for the same opened work, and each used to build
+     the session JSON from scratch — for a large PDF that is
+     the whole source file encoded twice over, back to back,
+     right after the load. The builds are identical while
+     the work is unchanged (the autosave signature covers
+     everything the JSON is built from), so the sync paths
+     share one short-lived build through this wrapper; the
+     manual save keeps its own uncached path. */
+  var sessionJsonBlobCache = { sig: null, blob: null, at: 0 };
+  function buildSessionJsonBlobShared(){
+    var sig = null;
+    try{ sig = currentAutosaveSig(); }catch(e){ sig = null; }
+    if(sig && sessionJsonBlobCache.sig === sig && sessionJsonBlobCache.blob &&
+       (Date.now() - sessionJsonBlobCache.at) < 60000){
+      return Promise.resolve(sessionJsonBlobCache.blob);
+    }
+    return buildSessionJsonBlob().then(function(blob){
+      if(sig){
+        sessionJsonBlobCache.sig = sig;
+        sessionJsonBlobCache.blob = blob;
+        sessionJsonBlobCache.at = Date.now();
+      }
+      return blob;
     });
   }
   function driveAutosaveTick(){
@@ -14089,7 +14448,7 @@
     var chain = Promise.resolve();
     if(!libraryBacked){
       chain = chain.then(function(){
-        return buildSessionJsonBlob().then(function(blob){
+        return buildSessionJsonBlobShared().then(function(blob){
           return driveFindInFolder(DRIVE_AUTOSAVE_NAME).then(function(found){
             return driveUpload(DRIVE_AUTOSAVE_NAME, blob, found ? found.id : null);
           });
@@ -15802,7 +16161,7 @@
     if(sig && sig === localLibrarySig) return Promise.resolve(true);
     localLibraryBusy = true;
     var libName = localLibraryName;
-    return buildSessionJsonBlob().then(function(blob){
+    return buildSessionJsonBlobShared().then(function(blob){
       return localLibPutSession(libName, blob);
     }).then(function(){
       if(localLibraryName === libName) localLibrarySig = sig;
